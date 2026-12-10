@@ -1009,6 +1009,8 @@ body.wd-paper .wd-scroll{overscroll-behavior-x:contain}
 .acc-cell.dark .acc-s.up{color:#FF8C7C}
 .acc-cell.dark .acc-s.down{color:#82B4FF}
 
+.acc-manual-hint{font-size:11px;font-weight:800;color:var(--ink-2);margin-bottom:7px}
+.money-input{flex:1;min-width:0;text-align:right;font-weight:800}
 .acc-fields{display:flex;flex-direction:column;gap:7px;margin-bottom:9px}
 .acc-row{display:flex;align-items:center;gap:8px}
 .acc-row > span{

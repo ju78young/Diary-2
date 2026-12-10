@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""장진국 다이어리 v1.0.0 — 화면·기능 점검 (Playwright)
+"""장진국 다이어리 v1.1.0 — 화면·기능 점검 (Playwright)
 
     python3 tools/test_v100.py            # 점검 + 스크린샷
     python3 tools/test_v100.py --no-shots # 점검만
@@ -11,6 +11,7 @@
   3. 계좌현황 4칸    퇴직연금·개인연금·ISA·개인계좌 입력 + 합산 + 전일 대비 합산 + 자동 합산
   4. 삭제한 5항목    근무현황·전기차충전·약 복용·기분·식단이 일간·주간·주간PDF·설정에서 없는지
   5. 월간 달력       일~토 7열, 칸 내용(날씨·일정·일지·계좌합산·사진), 날짜 클릭→일간, 이전/다음 달
+  5b. 표시 항목 토글  월간에서 계좌 합산을 끄면 월간 칸·월간 PDF에서 사라지고 다시 켜면 돌아오는지
   6. 월간 달력 PDF   가로 A4 한 장 페이지가 만들어지는지
   7. 구글 캘린더     가짜 응답으로 일정을 받아 그 날 기록·화면에 들어가는지 (연결된 상태)
   8. 구글 권한       include_granted_scopes 가 없고 calendar.readonly + drive.file 만 요청하는지
@@ -271,6 +272,38 @@ def main():
         }""")
         pg.wait_for_timeout(900)
         ok(pg.eval_on_selector_all('#monthView .mo-ph img', "els=>els.length") >= 1, "칸에 사진 썸네일")
+
+        print("\n[5b] 월간 표시 항목 켜기/끄기 (계좌 합산)")
+        pg.click('.tab[data-view="month"]')
+        pg.wait_for_timeout(700)
+        ok(pg.eval_on_selector_all('#monthView .mo-cell[data-date="2026-12-04"] .mo-acc', "els=>els.length") == 1,
+           "끄기 전 월간 칸에 계좌 합산", pg.inner_text('#monthView .mo-cell[data-date="2026-12-04"]'))
+        pg.click("#settingsBtn")
+        pg.wait_for_timeout(400)
+        pg.uncheck("#df_account")
+        pg.wait_for_timeout(900)
+        pg.keyboard.press("Escape")
+        pg.evaluate("() => document.getElementById('settingsModal').classList.add('hidden')")
+        pg.wait_for_timeout(400)
+        ok(pg.eval_on_selector_all('#monthView .mo-cell[data-date="2026-12-04"] .mo-acc', "els=>els.length") == 0,
+           "계좌를 끄면 월간 칸에서 합산이 사라짐", pg.inner_text('#monthView .mo-cell[data-date="2026-12-04"]'))
+        pdf_off = pg.evaluate("""async () => {
+          const T = window.JangJingukTest;
+          const page = await T.buildMonthCalPage(2026, 12, 1600);
+          const acc = page.querySelectorAll('.yw-acc').length;
+          T.clearYearPrint();
+          return { acc };
+        }""")
+        ok(pdf_off["acc"] == 0, "계좌를 끄면 월간 PDF에서도 합산이 사라짐", pdf_off)
+        pg.click("#settingsBtn")
+        pg.wait_for_timeout(400)
+        pg.check("#df_account")
+        pg.wait_for_timeout(900)
+        pg.keyboard.press("Escape")
+        pg.evaluate("() => document.getElementById('settingsModal').classList.add('hidden')")
+        pg.wait_for_timeout(400)
+        ok(pg.eval_on_selector_all('#monthView .mo-cell[data-date="2026-12-04"] .mo-acc', "els=>els.length") == 1,
+           "다시 켜면 월간 칸에 합산이 돌아옴", pg.inner_text('#monthView .mo-cell[data-date="2026-12-04"]'))
 
         print("\n[6] 월간 달력 PDF (가로 A4 한 장)")
         pdf = pg.evaluate("""async () => {

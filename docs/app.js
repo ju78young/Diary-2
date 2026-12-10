@@ -12,8 +12,8 @@
     try {
       const b = window.JangJingukBridge;
       const v = (b && typeof b.appVersion === 'function') ? String(b.appVersion() || '') : '';
-      return v || '1.0.0';
-    } catch (e) { return '1.0.0'; }
+      return v || '1.1.0';
+    } catch (e) { return '1.1.0'; }
   })();
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const WEATHERS = [
@@ -24,7 +24,7 @@
     { k: 'snow', e: '❄️', label: '눈' },
     { k: 'wind', e: '💨', label: '바람' }
   ];
-  /* 이 판(v1.0.0)은 일간·주간·월간에서 날씨 · 스케줄 · 일일일지 · 메모 · 사진 · 계좌현황만 쓴다.
+  /* 이 판(v1.1.0)은 일간·주간·월간에서 날씨 · 스케줄 · 일일일지 · 메모 · 사진 · 계좌현황만 쓴다.
      근무현황·전기차충전·약 복용·기분 상태·식단은 화면·종이·PDF·설정에서 모두 뺐다. */
   const SCOPE_CAL = 'https://www.googleapis.com/auth/calendar.readonly';
   const SCOPE_DRIVE = 'https://www.googleapis.com/auth/drive.file';
@@ -822,11 +822,12 @@
         : '모든 항목을 보입니다 (기본값)';
     }
   }
-  /** 항목을 켜고 끈 뒤 지금 보는 화면을 다시 그린다 — 주간 종이·PDF 도 같은 설정을 쓴다 */
+  /** 항목을 켜고 끈 뒤 지금 보는 화면을 다시 그린다 — 주간 종이·PDF, 월간 달력·PDF 도 같은 설정을 쓴다 */
   function refreshAfterFieldChange() {
     if (state.view === 'day') { renderDay().catch(() => {}); return; }
     if (state.view === 'week' && state.weekMode === 'diary') { renderWeekDiary().catch(() => {}); return; }
-    if (state.view === 'week') { renderWeek().catch(() => {}); }
+    if (state.view === 'week') { renderWeek().catch(() => {}); return; }
+    if (state.view === 'month') { renderMonth().catch(() => {}); }
   }
   /** 동기화·백업에서 받은 항목 설정 — 더 새것일 때만 이 기기에 적용한다 */
   function applyPrefs(prefs) {
@@ -7284,7 +7285,7 @@
             <span class="mo-day">${d.getDate()}</span>
             <span class="mo-wd">${WEEKDAYS[wd]}</span>
             ${we ? `<span class="mo-w" title="${we.label}">${we.e}</span>` : ''}
-            ${day.temp ? `<span class="mo-temp">${esc(day.temp)}</span>` : ''}
+            ${dayFieldsOn('weather') && day.temp ? `<span class="mo-temp">${esc(day.temp)}</span>` : ''}
             ${ds === tstr ? '<span class="mo-today">오늘</span>' : ''}
           </div>
           <div class="mo-body">${body}</div>
