@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#FBF6EC">
+<title>장진국 다이어리</title>
+<!-- 아이패드·아이폰 홈 화면 앱(PWA) — 전체화면으로 열리고, 이름은 '장진국 다이어리' (v1.5.2) -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="장진국 다이어리">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="description" content="하루를 적고 주간 종이로 펼쳐 보는 장진국 다이어리">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
+<link rel="stylesheet" href="styles.css?v=1.0.0">
+<style id="pageRule"></style>
+</head>
+<body>
+
+<div id="app" class="app">
+
+  <!-- ============ 상단 바 (모든 화면 공통) ============ -->
+  <header class="topbar">
+    <div class="topbar-row">
+      <button class="icon-btn" id="navPrev" aria-label="이전">‹</button>
+      <div class="topbar-title">
+        <div class="brand">장진국 다이어리</div>
+        <h1 id="viewTitle">2026년 11월 4주차</h1>
+        <div class="subtitle" id="viewRange">11.23 – 11.29</div>
+      </div>
+      <button class="icon-btn" id="navNext" aria-label="다음">›</button>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="보기 전환">
+      <button class="tab" data-view="day" role="tab">일간</button>
+      <button class="tab" data-view="week" role="tab">주간</button>
+      <button class="tab" data-view="month" role="tab">월간</button>
+      <button class="tab" data-view="memo" role="tab">월별 메모</button>
+    </div>
+
+    <div class="topbar-actions">
+      <button class="chip today" id="todayBtn" title="오늘로 바로 가기">오늘</button>
+      <button class="chip" id="diaryBtn" title="종이 다이어리 보기" aria-label="종이 다이어리 보기"><span class="chip-ico">📖</span> 다이어리</button>
+      <button class="chip" id="searchBtn" title="일정·일지·메모·계좌·월별 메모 내용 검색" aria-label="내용 검색"><span class="chip-ico">🔍</span> 검색</button>
+      <button class="chip" id="settingsBtn"><span class="chip-ico">⚙️</span> 설정</button>
+    </div>
+  </header>
+
+  <main id="views" class="views">
+
+    <!-- ---------- 주간 ---------- -->
+    <!-- 다이어리 보기(굿노트 스타일) ↔ 목록 보기 전환 + 확대 -->
+    <div class="week-bar" id="weekBar">
+      <div class="seg week-seg" id="weekModeSeg" role="tablist" aria-label="주간 보기 방식">
+        <button class="seg-btn" data-weekmode="diary" role="tab" aria-selected="true">📖 다이어리 보기</button>
+        <button class="seg-btn" data-weekmode="list" role="tab" aria-selected="false">☰ 목록 보기</button>
+      </div>
+      <div class="week-zoom" id="weekZoom">
+        <button class="mini-btn wz-btn" id="wzOut" aria-label="축소">−</button>
+        <span class="wz-label" id="wzLabel">맞춤</span>
+        <button class="mini-btn solid wz-btn" id="wzIn" aria-label="확대">확대 ＋</button>
+        <button class="mini-btn wz-btn wz-photo-btn" id="wzPhoto" aria-pressed="false"
+          title="사진 크기·위치를 바꿉니다" aria-label="사진 배치">🖼️ 사진 배치</button>
+        <button class="mini-btn wz-btn wz-pen-btn" id="wzPen" aria-pressed="false"
+          title="주간 종이 위에 애플 펜슬로 바로 쓰고 그립니다" aria-label="필기 모드">✍️ 필기 모드</button>
+      </div>
+    </div>
+
+    <!-- 다이어리 보기 — 왼쪽 위 MEMO + 그 주 자금현황, 이어서 일~토 7칸 (4열 × 2행) -->
+    <section id="weekDiary" class="view week-diary" aria-live="polite">
+      <!-- 사진 배치 모드 — 고른 사진의 크기를 버튼으로 바로 바꾼다 -->
+      <div class="wd-photo-bar hidden" id="wdPhotoBar">
+        <span class="wpb-label" id="wpbLabel">사진을 눌러 선택</span>
+        <button class="mini-btn" id="wpbSmall">작게</button>
+        <button class="mini-btn" id="wpbNormal">보통</button>
+        <button class="mini-btn" id="wpbLarge">크게</button>
+        <button class="mini-btn" id="wpbMinus" aria-label="더 작게">−</button>
+        <button class="mini-btn" id="wpbPlus" aria-label="더 크게">＋</button>
+        <button class="mini-btn" id="wpbCrop">✂️ 자르기</button>
+        <button class="mini-btn" id="wpbFront" hidden>앞으로</button>
+        <button class="mini-btn" id="wpbReset">초기화</button>
+        <button class="mini-btn solid" id="wpbDone">완료</button>
+      </div>
+      <!-- 주간 MEMO 칸 ＋ 사진 — 고른 사진은 그 주 일요일 기록에 원본 화질로 담긴다 -->
+      <input type="file" id="wmPhotoInput" accept="image/*" multiple hidden>
+      <div class="wd-scroll" id="wdScroll">
+        <!-- v1.5.2 — 확대는 zoom 이 아니라 transform: scale 로 한다.
+             바깥 .wd-stage 가 확대된 크기만큼 자리를 차지해 스크롤 영역을 정확히 잡고,
+             .wd-page 는 그 안에서 글자·선·사진·계좌 카드가 통째로 같은 비율로 커진다. -->
+        <div class="wd-stage" id="wdStage">
+          <div class="wd-page" id="wdPage"></div>
+        </div>
+      </div>
+      <div class="wd-hint" id="wdHint">날짜 칸을 누르면 그날 일간 기록으로 이동합니다 · 두 손가락으로 확대</div>
+    </section>
+
+    <!-- 목록 보기 — 세로 카드 7장 -->
+    <section id="weekView" class="view week-grid hidden" aria-live="polite"></section>
+    <div class="week-foot" id="weekFoot"></div>
+
+    <!-- ---------- 월간 (한 달 달력 · PC 큰 화면용) ---------- -->
+    <section id="monthView" class="view month-view hidden" aria-live="polite"></section>
+
+    <!-- ---------- 월별 메모 (1월~12월 자유 배치 캔버스) ---------- -->
+    <section id="memoView" class="view memo-view hidden">
+
+      <!-- 월 선택 : 1월 메모 ~ 12월 메모 -->
+      <div class="memo-months" id="memoMonths" role="tablist" aria-label="월별 메모 선택"></div>
+
+      <!-- 캔버스 위 툴바 -->
+      <div class="memo-topbar">
+        <button class="mini-btn solid" id="memoAddPhoto" title="원본 화질 그대로 저장됩니다">＋ 사진</button>
+        <button class="mini-btn" id="memoAddNote">＋ 글상자</button>
+        <button class="mini-btn" id="memoZoom" aria-pressed="false">확대</button>
+        <!-- v1.2.2 — 사진 배치 토글. 꺼짐이면 종이처럼 보기만 하고, 켜면 사진·글상자를 옮기고 크기를 바꾼다 -->
+        <button class="mini-btn memo-place-btn" id="memoPhotoMode" aria-pressed="false"
+          title="사진·글상자를 옮기고 크기를 바꿉니다" aria-label="사진 배치">🖼️ 사진 배치</button>
+        <span class="memo-topbar-hint" id="memoCount"></span>
+      </div>
+
+      <!-- 자유 배치 캔버스 -->
+      <div class="memo-scroll" id="memoScroll">
+        <div class="memo-stage" id="memoStage">
+          <div class="memo-stage-head">
+            <span class="msh-brand">장진국 다이어리</span>
+            <span class="msh-title" id="memoStageTitle"><b>11</b>월 메모</span>
+            <span class="msh-year" id="memoStageYear">2026</span>
+          </div>
+          <div class="memo-canvas" id="memoCanvas">
+            <div class="memo-empty" id="memoEmpty">관리비 영수증 · 급여명세서 · 자산현황 캡처를 올리고<br>손으로 끌어 원하는 곳에 놓아 보세요.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 선택한 항목 툴바 -->
+      <div class="memo-tools" id="memoTools">
+        <span class="mt-label" id="mmSelLabel">사진·글상자를 눌러 선택</span>
+        <button class="mini-btn" id="mmEdit" disabled>✎ 글자 고치기</button>
+        <button class="mini-btn" id="mmSizeDown" disabled>크기 −</button>
+        <button class="mini-btn" id="mmSizeUp" disabled>크기 +</button>
+        <button class="mini-btn" id="mmCrop" disabled>✂️ 자르기</button>
+        <button class="mini-btn" id="mmFront" disabled>앞으로</button>
+        <button class="mini-btn danger" id="mmDelete" disabled>삭제</button>
+        <button class="mini-btn solid" id="mmDone">완료</button>
+      </div>
+
+      <div class="memo-hint" id="memoHint">종이처럼 보는 화면입니다 · 🖼️ 사진 배치를 켜면 옮기고 크기를 바꿉니다 · ＋ 사진은 원본 화질 그대로</div>
+
+      <!-- 그 달 한 줄 메모 -->
+      <div class="memo-line">
+        <label class="memo-line-label" for="memoLineInput">이 달 한 줄 메모</label>
+        <input type="text" id="memoLineInput" class="text-input" maxlength="120" placeholder="예) 11월 관리비 자동이체 · 급여 입금">
+      </div>
+
+      <!-- 예전 ‘월별 정산’ 보관함 기록 (v1.1.3 이하 데이터 호환) -->
+      <div class="memo-legacy hidden" id="memoLegacy"></div>
+
+      <input type="file" id="memoPhotoInput" accept="image/*" multiple hidden>
+    </section>
+
+    <!-- ---------- 일간 ---------- -->
+    <section id="dayView" class="view day-view hidden" aria-hidden="true">
+      <div class="day-scroll" id="dayScroll">
+
+        <div class="card" data-field="weather">
+          <div class="card-head">
+            <span class="card-label">날씨</span>
+            <span class="card-head-right">
+              <span class="card-hint" id="tempState">기온 메모</span>
+              <button type="button" class="mini-btn" id="weatherPlaceBtn" title="날씨 지역을 바꿉니다">📍 서울</button>
+              <button type="button" class="mini-btn" id="weatherFetch" title="이 날짜의 날씨·기온을 인터넷에서 가져옵니다">☁️ 날씨 가져오기</button>
+            </span>
+          </div>
+          <div class="weather-row" id="weatherRow"></div>
+          <div class="temp-row">
+            <input type="text" id="tempInput" class="text-input" inputmode="text" maxlength="24" placeholder="예) 최저 4° / 최고 12°, 바람 약함">
+          </div>
+        </div>
+
+        <div class="card" data-field="schedule">
+          <div class="card-head">
+            <span class="card-label">그날 스케줄</span>
+            <button class="mini-btn" id="addSchedule">＋ 일정</button>
+          </div>
+          <div id="scheduleList" class="schedule-list"></div>
+          <div id="scheduleEditor" class="schedule-editor hidden">
+            <input type="time" id="schTime" class="text-input time-input">
+            <input type="text" id="schTitle" class="text-input" maxlength="80" placeholder="일정 이름">
+            <button class="mini-btn solid" id="schSave">추가</button>
+            <button class="mini-btn" id="schCancel">취소</button>
+          </div>
+          <div class="schedule-hint">시간과 일정을 적으면 주간·월간 화면에 요약됩니다.</div>
+        </div>
+
+        <!-- 📔 일일일지 (v1.5.9) — 시간·제목·내용을 가진 일지 항목을 쌓고, 하나씩 지우거나 그날 일지를 통째로 비운다 -->
+        <div class="card journal-card" data-field="journal">
+          <div class="card-head">
+            <span class="card-label">📔 일일일지</span>
+            <span class="card-head-right">
+              <span class="card-hint" id="journalState">자동 저장</span>
+              <button type="button" class="mini-btn" id="addJournal">＋ 일지</button>
+              <button type="button" class="mini-btn" id="clearJournal">비우기</button>
+            </span>
+          </div>
+          <div id="journalList" class="journal-list"></div>
+          <div id="journalEditor" class="schedule-editor journal-editor hidden">
+            <div class="jn-row">
+              <input type="time" id="jnTime" class="text-input time-input" aria-label="일지 시간">
+              <button type="button" class="mini-btn" id="jnNow">지금</button>
+              <input type="text" id="jnTitle" class="text-input" maxlength="120" placeholder="제목 (예: 오전 뉴스 조정)" aria-label="일지 제목">
+            </div>
+            <textarea id="jnText" class="memo-input jn-text" rows="2" maxlength="4000" placeholder="내용 (선택)" aria-label="일지 내용"></textarea>
+            <div class="jn-actions">
+              <button type="button" class="mini-btn solid" id="jnSave">추가</button>
+              <button type="button" class="mini-btn" id="jnCancel">취소</button>
+            </div>
+          </div>
+          <div class="schedule-hint">시간과 내용을 적으면 주간 종이·PDF 에도 그대로 찍힙니다. 항목을 누르면 고칠 수 있습니다.</div>
+        </div>
+
+        <div class="card memo-card" data-field="memo">
+          <div class="card-head"><span class="card-label">하루 일과 메모</span><span class="card-hint" id="memoState">자동 저장</span></div>
+          <textarea id="memoInput" class="memo-input" rows="8" placeholder="오늘 있었던 일, 계좌 현황, 생각 정리…"></textarea>
+        </div>
+
+        <div class="card" data-field="photos">
+          <div class="card-head">
+            <span class="card-label">사진 첨부</span>
+            <button class="mini-btn" id="addPhoto">＋ 사진</button>
+          </div>
+          <div id="photoGrid" class="photo-grid"></div>
+          <div class="photo-hint">사진은 일반 이미지로 자동 압축 저장됩니다 (긴 변 1080px · JPEG).</div>
+          <input type="file" id="photoInput" accept="image/*" multiple hidden>
+        </div>
+
+        <div class="card" data-field="draw">
+        <div class="card-head">
+          <span class="card-label">✍️ 손글씨 · 그림</span>
+          <span class="card-head-right">
+            <span class="card-hint" id="dayDrawState">없음</span>
+            <button type="button" class="mini-btn" id="dayDrawBtn">✍️ 그리기</button>
+          </span>
+        </div>
+        <div class="day-draw-wrap" id="dayDrawWrap">
+          <canvas class="day-draw" id="dayDrawCanvas" aria-hidden="true"></canvas>
+          <div class="day-draw-empty" id="dayDrawEmpty">＋ 눌러서 오늘 칸에 손글씨·그림<br><span>주간 종이의 그날 칸과 같은 그림으로 찍힙니다</span></div>
+        </div>
+      </div>
+
+      <!-- 📊 계좌현황 4칸 — 퇴직연금 · 개인연금 · ISA · 개인계좌 + 합산 -->
+        <div class="card account-card" id="accountCard" data-field="account">
+          <div class="card-head">
+            <span class="card-label">📊 오늘의 내 계좌 현황</span>
+            <span class="card-hint" id="accountState">네 칸 합산</span>
+          </div>
+
+          <!-- 한 줄 4칸 요약 — 🏦 퇴직연금 | 🪙 개인연금 | 💼 ISA | 📈 개인계좌 -->
+          <div class="acc-strip" id="accStrip" aria-label="퇴직연금 · 개인연금 · ISA · 개인계좌 한 줄 요약">
+            <div class="acc-cell">
+              <div class="acc-k">🏦 퇴직연금</div>
+              <div class="acc-v" id="strip_pension">—</div>
+              <div class="acc-s" id="stripS_pension">금액을 적으면 표시</div>
+            </div>
+            <div class="acc-cell">
+              <div class="acc-k">🪙 개인연금</div>
+              <div class="acc-v" id="strip_personal">—</div>
+              <div class="acc-s" id="stripS_personal">금액을 적으면 표시</div>
+            </div>
+            <div class="acc-cell">
+              <div class="acc-k">💼 ISA</div>
+              <div class="acc-v" id="strip_isa">—</div>
+              <div class="acc-s" id="stripS_isa">금액을 적으면 표시</div>
+            </div>
+            <div class="acc-cell dark">
+              <div class="acc-k">📈 개인계좌</div>
+              <div class="acc-v" id="strip_own">—</div>
+              <div class="acc-s" id="stripS_own">금액을 적으면 표시</div>
+            </div>
+          </div>
+
+          <!-- 합산 — 네 칸의 합과 전일 대비 -->
+          <div class="acc-total" id="accTotalRow">
+            <span class="acc-total-k">합산</span>
+            <span class="acc-total-v" id="accTotalSum">—</span>
+            <span class="acc-total-sub" id="accTotalSub">네 칸을 적으면 합산합니다</span>
+          </div>
+
+          <div class="acc-fields">
+            <div class="acc-row">
+              <span>🏦 퇴직연금</span>
+              <input type="text" id="acc_pension" class="text-input money-input" inputmode="numeric" maxlength="20" placeholder="퇴직연금 금액 (원)">
+              <button type="button" class="mini-btn acc-shot" data-acc-shot="pension" aria-label="퇴직연금 캡처로 금액 읽기">📷</button>
+            </div>
+            <div class="acc-row">
+              <span>🪙 개인연금</span>
+              <input type="text" id="acc_personal" class="text-input money-input" inputmode="numeric" maxlength="20" placeholder="개인연금 금액 (원)">
+              <button type="button" class="mini-btn acc-shot" data-acc-shot="personal" aria-label="개인연금 캡처로 금액 읽기">📷</button>
+            </div>
+            <div class="acc-row">
+              <span>💼 ISA</span>
+              <input type="text" id="acc_isa" class="text-input money-input" inputmode="numeric" maxlength="20" placeholder="ISA 금액 (원)">
+              <button type="button" class="mini-btn acc-shot" data-acc-shot="isa" aria-label="ISA 캡처로 금액 읽기">📷</button>
+            </div>
+            <div class="acc-row">
+              <span>📈 개인계좌</span>
+              <input type="text" id="acc_own" class="text-input money-input" inputmode="numeric" maxlength="20" placeholder="개인계좌 금액 (원)">
+              <button type="button" class="mini-btn acc-shot" data-acc-shot="own" aria-label="개인계좌 캡처로 금액 읽기">📷</button>
+            </div>
+            <div class="acc-row acc-row-total">
+              <span>합산</span>
+              <input type="text" id="accAmount" class="text-input" maxlength="40" placeholder="네 칸을 더한 합산 (직접 고칠 수 있어요)" aria-label="합산 금액">
+              <button type="button" class="mini-btn acc-sum-btn" id="accSumBtn" title="퇴직연금 + 개인연금 + ISA + 개인계좌 로 합산을 다시 계산합니다">합산</button>
+            </div>
+          </div>
+          <div class="acc-sum-hint hidden" id="accSumHint"></div>
+          <div class="acc-auto-badge hidden" id="accAutoBadge">🧮 <b>자동 합산됨</b> (퇴직연금 + 개인연금 + ISA + 개인계좌)</div>
+          <div class="acc-delta" id="accDelta"></div>
+          <textarea id="accNote" class="acc-note" rows="2" maxlength="300"
+            placeholder="간단 메모 · 오늘의 매수/매도, 느낀 점"></textarea>
+          <div id="accPhotoGrid" class="photo-grid acc-photo-grid"></div>
+          <div class="acc-foot">
+            <button class="mini-btn" id="addAccPhoto">＋ 계좌 캡처 첨부</button>
+            <span class="acc-hint" id="accHint">네 칸을 적으면 합산·전일 대비가 바로 계산됩니다 · 설정의 ‘일간 화면 항목’에서 이 카드를 끌 수 있어요</span>
+          </div>
+          <div class="acc-ocr">
+            <div class="acc-ocr-head">
+              <span class="acc-ocr-title">🔍 캡처에서 금액 읽기</span>
+              <button class="mini-btn" id="accOcrRun">다시 읽기</button>
+            </div>
+            <div class="acc-ocr-state" id="accOcrState">계좌 캡처를 올리면 앱이 글자를 읽어 빈 칸을 채워 줍니다.</div>
+            <div class="acc-ocr-pick hidden" id="accOcrPick"></div>
+          </div>
+          <input type="file" id="accPhotoInput" accept="image/*" multiple hidden>
+          <input type="file" id="accAimInput" accept="image/*" hidden>
+        </div>
+
+        <div class="day-foot">
+          <button class="ghost-btn" id="dayDelete">이 날 기록 지우기</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ 🔍 내용 검색 모달 (v1.3.1) ============ -->
+  <div class="modal-backdrop search-backdrop hidden" id="searchModal">
+    <div class="sheet search-sheet" role="dialog" aria-modal="true" aria-labelledby="searchTitle">
+      <div class="sheet-head">
+        <h3 id="searchTitle">🔍 내용 검색</h3>
+        <button class="icon-btn small" data-close="searchModal" aria-label="검색 닫기">✕</button>
+      </div>
+      <div class="sheet-body search-body">
+        <div class="search-year">
+          <select id="searchYear" class="search-year-select" aria-label="검색할 연도"></select>
+          <span class="search-year-hint">이 해의 1월~12월 기록 안에서만 찾습니다</span>
+        </div>
+        <div class="search-field">
+          <span class="sf-ico" aria-hidden="true">🔍</span>
+          <input type="search" id="searchInput" class="search-input" placeholder="일정 · 일지 · 메모 · 계좌 금액 · 월별 메모에서 찾기"
+            autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" aria-label="검색어">
+          <button type="button" class="sf-clear hidden" id="searchClear" aria-label="검색어 지우기">✕</button>
+        </div>
+        <div class="search-scope" id="searchScope" role="tablist" aria-label="검색 범위">
+          <button type="button" class="seg-btn on" data-scope="all" role="tab" aria-selected="true">전체</button>
+          <button type="button" class="seg-btn" data-scope="day" role="tab" aria-selected="false">일간 기록</button>
+          <button type="button" class="seg-btn" data-scope="memo" role="tab" aria-selected="false">월별 메모</button>
+        </div>
+        <div class="search-meta" id="searchMeta">검색어를 입력하면 전체 날짜의 일간 기록과 1~12월 메모에서 한 번에 찾습니다.</div>
+        <div class="search-results" id="searchResults"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 백업 / 동기화 모달 ============ -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="sheet-head">
+        <h3 id="settingsTitle">백업 · 동기화 · PDF</h3>
+        <button class="icon-btn small" data-close="settingsModal">✕</button>
+      </div>
+      <div class="sheet-body">
+
+        <section class="sect sect-google">
+          <div class="sect-title">구글 계정 연결 <span class="tag">캘린더 · 드라이브</span></div>
+          <p class="sect-desc">장진국 님의 구글 계정으로 <b>[연결]</b>을 눌러 승인하면 ① 구글 캘린더 일정이 일간·주간·월간 화면에 저절로 채워지고 ② 기록·사진을 구글 드라이브에 백업·복원할 수 있습니다. 앱은 캘린더를 <b>읽기만</b> 하며, 다른 사람(주영 님)의 자료와는 섞이지 않습니다 — 모두 장진국 님 계정 안에 저장됩니다.</p>
+
+          <div class="google-card" id="googleCard">
+            <span class="gc-icon">🌿</span>
+            <span class="gc-body">
+              <span class="gc-title" id="googleState">연결 안 됨</span>
+              <span class="gc-sub" id="googleEmail">[연결]을 누르면 구글 승인 화면이 열립니다.</span>
+            </span>
+            <button class="btn solid gc-btn" id="googleConnect">연결</button>
+          </div>
+          <div class="gc-scopes" id="googleScopes">허용 권한 · 캘린더 읽기 · 드라이브 파일</div>
+
+          <div class="sect-sub">📅 캘린더 동기화 <span class="hint-inline">— 연결하면 화면을 열 때 저절로 받아 옵니다</span></div>
+          <div class="btn-row">
+            <button class="btn" id="calSync">지금 보는 화면 일정 받기</button>
+            <button class="btn" id="calSyncMonth">이번 달 전체</button>
+          </div>
+          <div class="field-note" id="calState">연결 안 됨</div>
+          <div class="sect-sub">☁️ 드라이브 백업</div>
+          <div class="btn-row">
+            <button class="btn solid" id="driveBackup">드라이브 백업</button>
+            <button class="btn" id="driveRestore">복원</button>
+            <button class="btn ghost" id="googleDisconnect">연결 해제</button>
+          </div>
+          <div class="field-note" id="driveState">연결 안 됨</div>
+        </section>
+
+
+        <section class="sect">
+          <div class="sect-title">📋 일간 화면에 보일 항목</div>
+          <p class="sect-desc">필요 없는 항목은 꺼 두세요. 꺼둔 항목은 <b>일간 화면 카드</b>와 <b>주간 종이·PDF 의 그 줄</b>에서 함께 빠집니다. 기본값은 <b>모두 보임</b>이고, 적어 둔 내용은 항목을 꺼도 그대로 저장됩니다.</p>
+          <div class="day-fields" id="dayFieldsList"></div>
+          <div class="btn-row">
+            <button class="btn ghost" id="dayFieldsReset">전부 보이기로 되돌리기</button>
+          </div>
+          <div class="field-note" id="dayFieldsNote">모든 항목을 보입니다 (기본값)</div>
+        </section>
+
+        <section class="sect">
+          <div class="sect-title">☁️ 날씨 지역</div>
+          <p class="sect-desc">[날씨 가져오기]는 여기에서 고른 지역의 그날 날씨(최저·최고)를 채웁니다. 기본값은 서울이고, 사는 곳은 코드에 넣지 않습니다 — 기기마다 한 번만 골라 두면 됩니다.</p>
+          <div class="field-note" id="weatherPlaceNote">지금은 ‘서울’ 날씨를 받습니다</div>
+          <div class="btn-row">
+            <button class="btn" id="weatherPlaceBtn2">📍 날씨 지역 바꾸기</button>
+          </div>
+        </section>
+
+        <section class="sect">
+          <div class="sect-title">PDF로 저장</div>
+          <p class="sect-desc">지금 보고 있는 화면(일간·주간·월간·월별 메모)을 종이 다이어리처럼 PDF로 저장합니다. 안드로이드에서는 시스템 ‘PDF로 저장’ 창이 열립니다.</p>
+          <div class="btn-row">
+            <button class="btn solid" id="pdfHere">현재 화면 PDF 저장</button>
+          </div>
+          <div class="year-pdf">
+            <div class="year-pdf-title">1년 다이어리 PDF 백업 · 굿노트용 가로형</div>
+            <p class="year-pdf-desc">한 해 전체를 주 52장 + 월별 메모 12장 = 64장으로 만들어 굿노트에 그대로 올릴 수 있습니다. 달마다 그 달의 주간 장들이 끝난 뒤 <b>마지막 장</b>에 그 달을 결산하는 <b>○월 메모</b>가 들어가고, 캔버스에 놓은 사진의 위치·크기가 그대로 찍힙니다. 확대해도 글자가 깨지지 않는 벡터 텍스트로, 날마다 적은 날씨·스케줄(구글 캘린더 포함)·일일일지·메모·사진·계좌 4칸 합산이 칸 안에 들어갑니다.</p>
+            <div class="btn-row">
+              <select id="pdfYear" class="text-input year-select" aria-label="PDF로 만들 연도"></select>
+              <button class="btn" id="pdfYearBtn">1년 다이어리 PDF 백업 (주 52 + 월 메모 12 = 64장)</button>
+            </div>
+            <div class="field-note" id="pdfYearNote"></div>
+          </div>
+          <div class="year-pdf month-pdf">
+            <div class="year-pdf-title">한 달 다이어리 PDF · 고른 달만</div>
+            <p class="year-pdf-desc">고른 달의 <b>주간 장</b>과 그 달 <b>○월 메모</b> 한 장만 묶어 저장합니다. 종이 다이어리 화면에서 손으로 맞춰 둔 <b>사진의 위치·크기</b>가 그대로 찍히고, 가로 A4 벡터 텍스트라 확대해도 글자가 깨지지 않습니다.</p>
+            <div class="btn-row">
+              <select id="pdfMonthYear" class="text-input year-select" aria-label="한 달 PDF 연도"></select>
+              <select id="pdfMonth" class="text-input year-select" aria-label="한 달 PDF 달"></select>
+              <button class="btn" id="pdfMonthBtn">이 달 PDF 저장</button>
+            </div>
+            <div class="field-note" id="pdfMonthNote"></div>
+          </div>
+        </section>
+
+        <section class="sect">
+          <div class="sect-title">파일로 백업</div>
+          <p class="sect-desc">모든 기록과 사진을 JSON 파일 하나로 저장합니다. 기기를 바꾸기 전에는 이 파일을 꼭 남겨 두세요.</p>
+          <div class="btn-row">
+            <button class="btn" id="exportJson">내보내기</button>
+            <button class="btn" id="importJson">가져오기</button>
+          </div>
+          <div class="field-note" id="exportInfo">아직 내보낸 적 없음</div>
+        </section>
+
+
+        <section class="sect">
+          <div class="sect-title">.ics 파일 가져오기</div>
+          <p class="sect-desc">구글 캘린더 → 설정 → 캘린더 내보내기로 받은 <code>.ics</code> 파일을 고르면 날짜별 일정이 한 번에 채워집니다. 구글 연결 없이도 됩니다.</p>
+          <div class="btn-row">
+            <button class="btn" id="icsImport">.ics 파일 고르기</button>
+          </div>
+          <input type="file" id="icsInput" accept=".ics,text/calendar,text/plain" hidden>
+          <div class="field-note" id="icsState"></div>
+        </section>
+
+        <details class="sect adv">
+          <summary>고급 · 직접 발급한 클라이언트 ID로 연결 (예전 방식)</summary>
+          <p class="sect-desc">[연결]이 되지 않거나, 장진국 님 <b>본인 구글 콘솔</b>에서 만든 클라이언트로 쓰고 싶을 때 여기에 ID 를 붙여 넣으세요. 구글 콘솔에서 <b>데스크톱 앱</b> 유형으로 만들면 ID 만으로 동의(PKCE)가 됩니다 — 보안 비밀은 필요 없습니다.</p>
+          <label class="field">
+            <span class="field-label">OAuth 클라이언트 ID (드라이브용)</span>
+            <input type="text" id="driveClientId" class="text-input" placeholder="0000-xxxx.apps.googleusercontent.com" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field-label">OAuth 클라이언트 ID (캘린더용)</span>
+            <input type="text" id="calClientId" class="text-input" placeholder="0000-yyyy.apps.googleusercontent.com" spellcheck="false">
+          </label>
+          <label class="field">
+            <span class="field-label">클라이언트 보안 비밀 (선택 · 두 클라이언트에 공통)</span>
+            <input type="password" id="clientSecret" class="text-input" placeholder="GOCSPX-..." spellcheck="false" autocomplete="off">
+          </label>
+          <div class="btn-row">
+            <button class="btn" id="driveConnect">드라이브 연결</button>
+            <button class="btn" id="calConnect">캘린더 연결</button>
+          </div>
+          <div class="btn-row">
+            <button class="btn ghost" id="googleAddRead">드라이브 읽기 권한 추가</button>
+          </div>
+          <div class="field-note">앱이 만든 파일 말고 <b>다른 곳에서 만든 동기화 파일</b>까지 읽어야 할 때만 누르세요. 구글 콘솔에서 <code>drive.readonly</code> 범위를 추가하지 않았다면 실패할 수 있습니다.</div>
+          <ol class="howto">
+            <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud Console</a>에서 새 프로젝트를 만듭니다.</li>
+            <li>API 및 서비스 → 라이브러리에서 <b>Google Calendar API</b> 와 <b>Google Drive API</b> 를 사용 설정합니다.</li>
+            <li>OAuth 동의 화면에서 외부 → 테스트 사용자에 본인 구글 계정을 추가합니다.</li>
+            <li>사용자 인증 정보 → OAuth 클라이언트 ID → 애플리케이션 유형 <b>데스크톱 앱</b> 으로 만들고, 발급된 ID를 위에 붙여 넣습니다.</li>
+          </ol>
+        </details>
+
+        <section class="sect" id="updateSect">
+          <div class="sect-title">앱 정보</div>
+          <div class="field-note" id="appInfo">—</div>
+          <div class="update-row">
+            <button class="btn ghost update-check" id="updateCheckBtn">업데이트 확인</button>
+            <span class="update-state" id="updateState">새 버전이 나오면 앱을 열 때 한 번 확인해 알려 드립니다.</span>
+          </div>
+          <div class="field-note update-note" id="updateNote">
+            기록·사진은 그대로 두고 앱만 새 버전으로 바뀝니다 · Windows PC · Android 앱
+          </div>
+          <div class="btn-row">
+            <button class="btn ghost" id="wipeAll">모든 기록 삭제</button>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 사진 라이트박스 (크게 보기 · v1.3.3 확대) ============ -->
+  <div class="lightbox hidden" id="lightbox">
+    <div class="lb-bar">
+      <span id="lbCount">1 / 3</span>
+      <span class="lb-tools">
+        <button class="icon-btn small" id="lbMove" title="다른 날짜로 이동·복사" aria-label="다른 날짜로">📅</button>
+        <button class="icon-btn small" id="lbCrop" title="자르기" aria-label="사진 자르기">✂️</button>
+        <button class="icon-btn small" id="lbDelete" title="삭제">🗑</button>
+        <button class="icon-btn small" data-close="lightbox" aria-label="닫기">✕</button>
+      </span>
+    </div>
+    <div class="lb-stage" id="lbStage">
+      <button class="lb-nav prev" id="lbPrev" aria-label="이전 사진">‹</button>
+      <div class="lb-view" id="lbView">
+        <img id="lbImg" alt="첨부 사진" draggable="false">
+      </div>
+      <button class="lb-nav next" id="lbNext" aria-label="다음 사진">›</button>
+    </div>
+    <div class="lb-zoom" id="lbZoomBar">
+      <button type="button" class="mini-btn lb-zbtn" id="lbZoomOut" aria-label="축소">－</button>
+      <span class="lb-zval" id="lbZoomVal">맞춤</span>
+      <button type="button" class="mini-btn lb-zbtn" id="lbZoomIn" aria-label="확대">＋</button>
+      <button type="button" class="mini-btn lb-zbtn" id="lbZoomOne" aria-label="원본 1:1">1:1</button>
+      <button type="button" class="mini-btn lb-zbtn" id="lbZoomFit" aria-label="화면에 맞춤">맞춤</button>
+    </div>
+  </div>
+
+  <!-- ============ 사진을 다른 날짜로 (이동·복사 · v1.4.0) ============ -->
+  <div class="modal-backdrop hidden" id="movePhotoModal">
+    <div class="sheet small" role="dialog" aria-modal="true" aria-labelledby="movePhotoTitle">
+      <div class="sheet-head"><h3 id="movePhotoTitle">사진을 다른 날짜로</h3></div>
+      <div class="sheet-body">
+        <p class="sect-desc" id="movePhotoBody">날짜를 고른 뒤 <b>이동</b> 또는 <b>복사</b>를 누르세요.</p>
+        <label class="move-date-label" for="movePhotoDate">옮길 날짜</label>
+        <input type="date" id="movePhotoDate" class="text-input">
+        <div class="btn-row end">
+          <button class="btn" id="movePhotoCancel">취소</button>
+          <button class="btn" id="movePhotoCopy">복사</button>
+          <button class="btn solid" id="movePhotoMove">이동</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 날씨 지역 고르기 (v1.5.7) ============ -->
+  <div class="modal-backdrop hidden" id="weatherPlaceModal">
+    <div class="sheet small wp-sheet" role="dialog" aria-modal="true" aria-labelledby="wpTitle">
+      <div class="sheet-head">
+        <h3 id="wpTitle">📍 날씨 지역</h3>
+        <button class="icon-btn small" data-close="weatherPlaceModal">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="wp-current"><span class="wp-current-k">지금 지역</span><span id="wpCurrent">서울</span></div>
+        <div class="wp-search">
+          <input type="text" id="wpQuery" class="text-input" maxlength="40" placeholder="지역 이름 (예: 부산, 울산, 제주)" aria-label="지역 이름">
+          <button type="button" class="btn solid" id="wpSearch">찾기</button>
+        </div>
+        <div class="field-note" id="wpNote">지역 이름을 넣고 [찾기]를 누르거나, 아래에서 고르세요.</div>
+        <div class="wp-results" id="wpResults"></div>
+        <div class="wp-presets" id="wpPresets">
+          <span class="wp-presets-k">빠른 선택</span>
+          <div class="wp-chip-row">
+            <button type="button" class="wp-chip" data-preset="서울">서울</button>
+            <button type="button" class="wp-chip" data-preset="부산">부산</button>
+            <button type="button" class="wp-chip" data-preset="울산">울산</button>
+            <button type="button" class="wp-chip" data-preset="대구">대구</button>
+            <button type="button" class="wp-chip" data-preset="인천">인천</button>
+            <button type="button" class="wp-chip" data-preset="대전">대전</button>
+            <button type="button" class="wp-chip" data-preset="광주">광주</button>
+            <button type="button" class="wp-chip" data-preset="세종">세종</button>
+            <button type="button" class="wp-chip" data-preset="수원">수원</button>
+            <button type="button" class="wp-chip" data-preset="춘천">춘천</button>
+            <button type="button" class="wp-chip" data-preset="청주">청주</button>
+            <button type="button" class="wp-chip" data-preset="전주">전주</button>
+            <button type="button" class="wp-chip" data-preset="창원">창원</button>
+            <button type="button" class="wp-chip" data-preset="포항">포항</button>
+            <button type="button" class="wp-chip" data-preset="강릉">강릉</button>
+            <button type="button" class="wp-chip" data-preset="제주">제주</button>
+            <button type="button" class="wp-chip" data-preset="서귀포">서귀포</button>
+          </div>
+        </div>
+        <div class="wp-foot">
+          <button type="button" class="btn" id="wpHere">📡 현재 위치로 잡기</button>
+          <button type="button" class="btn ghost" id="wpClose">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ ✍️ 손글씨 판 (v1.5.7) ============ -->
+  <div class="dp-sheet hidden" id="drawPad" role="dialog" aria-modal="true" aria-label="손글씨 그리기">
+    <div class="dp-top">
+      <span class="dp-title" id="dpTitle">손글씨</span>
+      <button type="button" class="mini-btn" id="dpUndo" title="방금 그은 획을 지웁니다">↩ 되돌리기</button>
+      <button type="button" class="mini-btn danger" id="dpClear">🗑 전체 지우기</button>
+      <button type="button" class="mini-btn" id="dpPenOnly" aria-pressed="false">✏️ 펜슬만</button>
+      <button type="button" class="mini-btn" id="dpClose">닫기</button>
+      <button type="button" class="mini-btn solid" id="dpSave">저장</button>
+    </div>
+    <div class="dp-stage" id="dpStage">
+      <div class="dp-box" id="dpBox">
+        <div class="dp-bg" id="dpBg" aria-hidden="true"></div>
+        <canvas id="dpCanvas" class="dp-canvas"></canvas>
+      </div>
+    </div>
+    <div class="dp-foot">
+      <div class="dp-tools" id="dpTools">
+        <button type="button" class="mini-btn dp-tool on" data-tool="pen">✒️ 펜</button>
+        <button type="button" class="mini-btn dp-tool" data-tool="hi">🖍 형광펜</button>
+        <button type="button" class="mini-btn dp-tool" data-tool="er">🧽 지우개</button>
+      </div>
+      <div class="dp-colors" id="dpColors">
+        <button type="button" class="dp-color on" data-color="#1F1B16" style="--c:#1F1B16" aria-label="검정"></button>
+        <button type="button" class="dp-color" data-color="#C0392B" style="--c:#C0392B" aria-label="빨강"></button>
+        <button type="button" class="dp-color" data-color="#2F6FB0" style="--c:#2F6FB0" aria-label="파랑"></button>
+        <button type="button" class="dp-color" data-color="#E8B21A" style="--c:#E8B21A" aria-label="노랑"></button>
+        <button type="button" class="dp-color" data-color="#3E8E5A" style="--c:#3E8E5A" aria-label="초록"></button>
+      </div>
+      <div class="dp-sizes" id="dpSizes">
+        <button type="button" class="mini-btn dp-size" data-size="0.55">가늘게</button>
+        <button type="button" class="mini-btn dp-size on" data-size="1">보통</button>
+        <button type="button" class="mini-btn dp-size" data-size="1.9">굵게</button>
+      </div>
+      <span class="dp-hint" id="dpHint">애플 펜슬로 그립니다</span>
+    </div>
+  </div>
+
+  <!-- ============ ✍️ 필기 모드 도구 막대 (v1.5.8 · 주간 종이 위에 바로 긋기) ============
+       팝업 없이 종이 위에 그리므로, 도구는 화면 아래에 떠 있는 작은 막대 하나로 모은다. -->
+  <div class="wd-penbar hidden" id="wdPenBar" role="toolbar" aria-label="필기 도구">
+    <div class="wpb-row">
+      <button type="button" class="mini-btn wdp-tool on" data-pentool="pen" title="펜">✒️ 펜</button>
+      <button type="button" class="mini-btn wdp-tool" data-pentool="hi" title="형광펜">🖍 형광펜</button>
+      <button type="button" class="mini-btn wdp-tool" data-pentool="er" title="지우개">🧽 지우개</button>
+      <button type="button" class="mini-btn" id="wdpUndo" title="방금 그은 획을 지웁니다">↩ 되돌리기</button>
+      <button type="button" class="mini-btn" id="wdpPencil" aria-pressed="false">✏️ 펜슬만</button>
+      <button type="button" class="mini-btn solid" id="wdpDone">✓ 완료</button>
+    </div>
+    <div class="wpb-row">
+      <div class="wdp-colors" id="wdpColors">
+        <button type="button" class="wdp-color on" data-pencolor="#1F1B16" style="--c:#1F1B16" aria-label="검정"></button>
+        <button type="button" class="wdp-color" data-pencolor="#C0392B" style="--c:#C0392B" aria-label="빨강"></button>
+        <button type="button" class="wdp-color" data-pencolor="#2F6FB0" style="--c:#2F6FB0" aria-label="파랑"></button>
+        <button type="button" class="wdp-color" data-pencolor="#E8B21A" style="--c:#E8B21A" aria-label="노랑"></button>
+        <button type="button" class="wdp-color" data-pencolor="#3E8E5A" style="--c:#3E8E5A" aria-label="초록"></button>
+      </div>
+      <div class="wdp-sizes" id="wdpSizes">
+        <button type="button" class="mini-btn wdp-size" data-pensize="0.55">가늘게</button>
+        <button type="button" class="mini-btn wdp-size on" data-pensize="1">보통</button>
+        <button type="button" class="mini-btn wdp-size" data-pensize="1.9">굵게</button>
+      </div>
+      <span class="wdp-hint" id="wdpHint">종이 위에 그대로 씁니다</span>
+    </div>
+  </div>
+
+  <!-- ============ 공통 ============ -->
+  <div class="toast hidden" id="toast"></div>
+  <div class="modal-backdrop hidden" id="confirmModal">
+    <div class="sheet small" role="dialog" aria-modal="true">
+      <div class="sheet-head"><h3 id="confirmTitle">확인</h3></div>
+      <div class="sheet-body">
+        <p class="sect-desc" id="confirmBody"></p>
+        <div class="btn-row end">
+          <button class="btn" id="confirmCancel">취소</button>
+          <button class="btn solid" id="confirmOk">확인</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- ============ 사진 자르기 ============ -->
+  <div class="modal-backdrop hidden" id="cropModal">
+    <div class="sheet crop-sheet" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+      <div class="sheet-head">
+        <h3 id="cropTitle">사진 자르기</h3>
+        <button class="icon-btn small" data-close="cropModal">✕</button>
+      </div>
+      <div class="sheet-body crop-body">
+        <div class="crop-stage" id="cropStage">
+          <img id="cropImg" alt="자를 사진">
+          <div class="crop-box" id="cropBox">
+            <span class="crop-grid" aria-hidden="true"></span>
+            <span class="cb-h" data-h="nw"></span>
+            <span class="cb-h" data-h="ne"></span>
+            <span class="cb-h" data-h="sw"></span>
+            <span class="cb-h" data-h="se"></span>
+          </div>
+        </div>
+        <div class="crop-ratios" id="cropRatios">
+          <button type="button" class="mini-btn on" data-ratio="free">자유</button>
+          <button type="button" class="mini-btn" data-ratio="1:1">1:1</button>
+          <button type="button" class="mini-btn" data-ratio="4:3">4:3</button>
+          <button type="button" class="mini-btn" data-ratio="16:9">16:9</button>
+          <button type="button" class="mini-btn" data-ratio="3:4">3:4</button>
+          <button type="button" class="mini-btn" id="cropReset">처음으로</button>
+        </div>
+        <div class="field-note" id="cropNote">상자를 끌어 옮기고, 모서리를 끌어 자를 범위를 정하세요.</div>
+        <div class="btn-row end">
+          <button type="button" class="btn" data-close="cropModal">취소</button>
+          <button type="button" class="btn solid" id="cropApply">적용</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="busy hidden" id="busy"><div class="spinner"></div><div id="busyText">처리 중…</div></div>
+
+</div>
+
+<!-- 1년 다이어리 인쇄 전용 영역 — 화면에는 보이지 않고 인쇄에만 쓰인다(#app 밖에 둬야 인쇄에서 숨김에 걸리지 않는다) -->
+<div id="yearPrint" class="year-print hidden" aria-hidden="true"></div>
+
+<script src="app.js?v=1.0.0"></script>
+<script src="sync.js?v=1.0.0"></script>
+</body>
+</html>
