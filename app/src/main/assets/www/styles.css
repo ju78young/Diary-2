@@ -2104,7 +2104,7 @@ body.dp-open{overflow:hidden}
 @media (max-width:430px){
   .mo-jn,.mo-memo,.mo-hol{display:none}
   .mo-sch{font-size:9.5px;line-height:1.25}
-  .mo-acc{font-size:10px}
+  .mo-acc{font-size:9.5px;white-space:nowrap;overflow:hidden;letter-spacing:-.03em}
   .mo-acc .u{display:none}
   .mo-ph img{width:16px;height:16px}
   .mo-today{font-size:9px;padding:1px 5px}

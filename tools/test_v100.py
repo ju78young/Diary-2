@@ -246,6 +246,12 @@ def main():
         ok(pg.inner_text("#viewTitle") == "2027년 1월", "다음 달로 이동", pg.inner_text("#viewTitle"))
         pg.click("#moPrev")
         pg.wait_for_timeout(500)
+        pg.click("#navNext")          # 상단 화살표도 같은 달 이동을 따른다
+        pg.wait_for_timeout(500)
+        ok(pg.inner_text("#viewTitle") == "2027년 1월", "상단 › 화살표로도 다음 달", pg.inner_text("#viewTitle"))
+        pg.click("#navPrev")
+        pg.wait_for_timeout(500)
+        ok(pg.inner_text("#viewTitle") == "2026년 12월", "상단 ‹ 화살표로 이전 달", pg.inner_text("#viewTitle"))
         pg.click('#monthView .mo-cell[data-date="2026-12-04"]')
         pg.wait_for_timeout(700)
         ok(pg.evaluate("window.JangJingukTest.debugState().view") == "day" and
