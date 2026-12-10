@@ -2141,3 +2141,12 @@ body.dp-open{overflow:hidden}
 .yw-cal-body .yw-ph img{width:6mm;height:6mm;object-fit:cover;border-radius:.6mm;border:.15mm solid #D8CBB2}
 .yw-cal-body .yw-ph-more{font-size:4.4pt;font-weight:800;color:#9B917F;align-self:center}
 .yw-cal-body .yw-w{font-size:6pt}
+
+/* 월간 달력 — 계 좌 합산 옆 전일 대비 (v1.0.0) */
+.mo-accd{margin-left:4px;font-size:9.5px;font-weight:900;letter-spacing:-.02em;white-space:nowrap}
+.mo-accd.up{color:#C8362B}
+.mo-accd.down{color:#2F63A8}
+.yw-cal-body .yw-accd{margin-left:.5mm;font-size:4.6pt;font-weight:900}
+.yw-cal-body .yw-accd.up{color:#C8362B}
+.yw-cal-body .yw-accd.down{color:#2F63A8}
+@media (max-width:430px){ .mo-accd{display:none} }

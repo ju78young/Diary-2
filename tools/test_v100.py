@@ -237,6 +237,8 @@ def main():
         ok("주조정실 점검" in d3 and "SDI 3번" in d3, "칸에 일정·일지가 보인다", d3.replace("\n", " ")[:80])
         ok("6,994만" in d3 or "6,994" in d3, "칸에 계좌 4칸 합산", d3.replace("\n", " ")[:80])
         ok("☀️" in d3, "칸에 날씨 아이콘", d3.replace("\n", " ")[:60])
+        d4 = pg.inner_text('#monthView .mo-cell[data-date="2026-12-04"]')
+        ok("▲+" in d4 or "▼-" in d4, "칸에 전일 대비 합산", d4.replace("\n", " ")[:80])
         grid_cols = pg.evaluate("() => getComputedStyle(document.querySelector('.mo-grid')).gridTemplateColumns.split(' ').length")
         ok(grid_cols == 7, "PC 화면에서 7열", grid_cols)
         if not args.no_shots:

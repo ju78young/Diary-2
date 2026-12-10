@@ -7228,10 +7228,19 @@
       const memo = String(day.memo || '').trim();
       if (memo) parts.push(`<div class="${P}-memo">${esc(memo.split('\n')[0].slice(0, 60))}</div>`);
     }
-    // 📊 계좌 4칸 합산 금액
+    // 📊 계좌 4칸 합산 금액 + 전일 대비 합산
     if (dayFieldsOn('account')) {
       const total = accountTotal(day);
-      if (total !== null) parts.push(`<div class="${P}-acc">💰 ${compactWon(total)}<span class="u">원</span></div>`);
+      if (total !== null) {
+        const prevDay = (opts.prev && typeof opts.prev === 'object') ? opts.prev : null;
+        const prevTotal = prevDay ? accountTotal(prevDay) : null;
+        let delta = '';
+        if (prevTotal !== null && prevTotal !== undefined) {
+          const diff = total - prevTotal;
+          if (diff) delta = `<span class="${P}-accd ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '▲+' : '▼-'}${compactWon(diff)}</span>`;
+        }
+        parts.push(`<div class="${P}-acc">💰 ${compactWon(total)}<span class="u">원</span>${delta}</div>`);
+      }
     }
     // 사진 썸네일 — 앞의 4장
     if (dayFieldsOn('photos') && (day.photos || []).length) {
@@ -7268,7 +7277,7 @@
       if (wd === 0) cls.push('sun');
       if (wd === 6) cls.push('sat');
       const we = dayFieldsOn('weather') ? WEATHERS.find(x => x.k === day.weather) : null;
-      const body = await monthCellBody(day, d, { prefix: 'mo' });
+      const body = await monthCellBody(day, d, { prefix: 'mo', prev: prevMap[ds] });
       cells.push(`<button type="button" class="${cls.join(' ')}" data-date="${ds}"
           aria-label="${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEKDAYS[wd]}요일 일간 보기">
           <div class="mo-head">
@@ -7338,7 +7347,7 @@
       const out = d.getMonth() !== month - 1;
       const wd = d.getDay();
       const we = dayFieldsOn('weather') ? WEATHERS.find(x => x.k === day.weather) : null;
-      const body = await monthCellBody(day, d, { prefix: 'yw', urlFn: id => yearPhotoUrl(id, photoMaxSide), maxSched: 5, maxJournal: 2 });
+      const body = await monthCellBody(day, d, { prefix: 'yw', urlFn: id => yearPhotoUrl(id, photoMaxSide), maxSched: 5, maxJournal: 2, prev: prevMap[ds] });
       cells.push(`<div class="yw-cal-cell${out ? ' out' : ''}${wd === 0 ? ' sun' : ''}${wd === 6 ? ' sat' : ''}">
           <div class="yw-cal-head"><span class="yw-cal-day">${d.getDate()}</span><span class="yw-cal-wd">${WD_EN[wd]}</span>${we ? `<span class="yw-w">${we.e}</span>` : ''}</div>
           <div class="yw-cal-body">${body}</div>
