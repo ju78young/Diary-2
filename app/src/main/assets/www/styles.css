@@ -2032,24 +2032,28 @@ body.dp-open{overflow:hidden}
 /* ════════════════════════════════════════════════════════════════
    🗓 월간 다이어리 (v1.0.0) — PC 큰 화면에 맞춘 7열 달력
    ════════════════════════════════════════════════════════════════ */
-.month-view{padding:10px 14px calc(16px + var(--safe-b));display:flex;flex-direction:column;gap:10px;
-  /* 한 달이 큰 화면에 한 번에 들어오도록 칸 높이를 화면 높이에 맞춘다 */
-  --mo-row-h:clamp(96px, calc((100vh - 250px) / 5.3), 210px)}
-.mo-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.mo-title{display:flex;align-items:baseline;gap:8px}
-.mo-mnum{font-size:34px;font-weight:900;color:var(--accent-2);letter-spacing:-.04em;line-height:1}
-.mo-name{font-size:14px;font-weight:850;letter-spacing:.18em;color:var(--ink-2)}
-.mo-year{font-size:15px;font-weight:800;color:var(--ink-3)}
-.mo-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.mo-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;padding:0 2px}
-.mo-weekday{text-align:center;font-size:13px;font-weight:850;color:var(--ink-2);letter-spacing:.02em}
+.month-view{padding:8px 12px calc(10px + var(--safe-b));display:flex;flex-direction:column;gap:6px;
+  /* 한 달이 큰 화면에 한 번에 들어오도록 칸 높이를 화면 높이에 맞춘다 (v1.1.1 — 일정 줄에 자리를 더 준다) */
+  --mo-row-h:clamp(104px, calc((100vh - 165px) / 5.3), 240px)}
+/* v1.1.1 — 헤더는 가운데(‹ 이전 달 · 12월 2026년 · 다음 달 ›), 이번 달·PDF 는 오른쪽 */
+.mo-bar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;padding:0 2px}
+.mo-nav{grid-column:2;display:flex;align-items:center;justify-content:center;gap:10px;min-width:0}
+.mo-title{display:flex;align-items:baseline;justify-content:center;gap:0;min-width:0;white-space:nowrap;padding:0 4px}
+.mo-mnum{font-size:30px;font-weight:900;color:var(--accent-2);letter-spacing:-.04em;line-height:1}
+.mo-unit{font-size:15px;font-weight:850;color:var(--ink-2);margin:0 4px 0 1px}
+.mo-year{font-size:14px;font-weight:800;color:var(--ink-3)}
+.mo-actions{grid-column:3;justify-self:end;display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.mo-bar .chip{padding:5px 11px;font-size:12px;font-weight:750}
+.mo-bar .chip.today{padding:5px 13px;font-size:12px;font-weight:850;box-shadow:none}
+.mo-week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:0 2px}
+.mo-weekday{text-align:center;font-size:12px;line-height:1.2;font-weight:850;color:var(--ink-2);letter-spacing:.02em}
 .mo-weekday.sun{color:#C0392B}
 .mo-weekday.sat{color:#2F63A8}
-.mo-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;
+.mo-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px;
   grid-auto-rows:minmax(0,var(--mo-row-h,150px))}
 .mo-cell{
-  display:flex;flex-direction:column;gap:6px;min-width:0;min-height:clamp(120px,15vh,220px);
-  padding:9px 10px 10px;text-align:left;cursor:pointer;
+  display:flex;flex-direction:column;gap:4px;min-width:0;min-height:0;height:100%;
+  padding:8px 10px 8px;text-align:left;cursor:pointer;overflow:hidden;
   border:1px solid var(--line);border-radius:14px;background:#FFFDF8;box-shadow:var(--shadow);
   transition:transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
@@ -2057,50 +2061,60 @@ body.dp-open{overflow:hidden}
 .mo-cell:active{transform:none}
 .mo-cell.out{opacity:.45;background:#FAF6EE}
 .mo-cell.today{border-color:#B08A2E;box-shadow:0 0 0 2px #E8CFA0 inset, var(--shadow)}
-.mo-head{display:flex;align-items:center;gap:5px;min-width:0}
-.mo-day{font-size:19px;font-weight:900;color:var(--ink);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.mo-head{display:flex;align-items:center;gap:5px;min-width:0;flex:0 0 auto;line-height:1.05}
+.mo-day{font-size:19px;font-weight:900;color:var(--ink);letter-spacing:-.03em;line-height:1.05;font-variant-numeric:tabular-nums}
 .mo-cell.sun .mo-day{color:#C0392B}
 .mo-cell.sat .mo-day{color:#2F63A8}
 .mo-wd{font-size:11px;font-weight:800;color:var(--ink-3)}
 .mo-w{font-size:14px;line-height:1}
 .mo-temp{font-size:11px;font-weight:750;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .mo-today{margin-left:auto;font-size:10px;font-weight:900;color:#FFF;background:#B08A2E;border-radius:999px;padding:2px 7px}
-.mo-body{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.mo-body{display:flex;flex-direction:column;gap:1px;min-width:0;min-height:0;flex:1;overflow:hidden}
+.mo-body>*{flex:0 0 auto}
 .mo-empty{font-size:11px;color:var(--ink-3);font-weight:700}
-.mo-hol{font-size:11px;font-weight:850;color:#C0392B}
-.mo-sch{font-size:12px;font-weight:750;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mo-hol{font-size:11px;font-weight:850;color:#C0392B;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-sch{font-size:12px;font-weight:750;color:var(--ink);line-height:1.28;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .mo-sch b{font-weight:900;color:#3F6E9A;margin-right:2px}
 .mo-sch.done{opacity:.55;text-decoration:line-through}
 .mo-sch .gcal{margin-left:3px;font-size:9px;font-style:normal;font-weight:900;color:#FFF;background:#3D7EBB;border-radius:4px;padding:0 3px}
-.mo-jn{font-size:12px;font-weight:700;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-jn{font-size:12px;font-weight:700;color:var(--ink-2);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mo-jn i{font-style:normal;font-weight:850;color:var(--ink-3);margin-right:2px}
-.mo-memo{font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mo-acc{font-size:12.5px;font-weight:900;color:#12324F;font-variant-numeric:tabular-nums;margin-top:auto}
+.mo-memo{font-size:11.5px;color:var(--ink-2);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mo-acc{font-size:12.5px;font-weight:900;color:#12324F;line-height:1.12;font-variant-numeric:tabular-nums;margin-top:auto;flex:0 0 auto}
 .mo-acc .u{font-size:.75em;font-weight:800;color:var(--ink-3);margin-left:2px}
-.mo-more{font-size:10.5px;font-weight:800;color:var(--ink-3)}
+.mo-more{font-size:10.5px;line-height:1.15;font-weight:800;color:var(--ink-3)}
 .mo-ph{display:flex;gap:3px;flex-wrap:wrap;margin-top:2px}
 .mo-ph img{width:26px;height:26px;object-fit:cover;border-radius:5px;border:1px solid var(--line)}
 .mo-ph-more{font-size:10px;font-weight:800;color:var(--ink-3);align-self:center}
-.mo-foot{font-size:11.5px;font-weight:700;color:var(--ink-3);text-align:center;padding:4px 0 2px}
+.mo-foot{font-size:11.5px;font-weight:700;color:var(--ink-3);text-align:center;padding:2px 0 0}
 @media (min-width:1200px){
-  .mo-cell{padding:11px 12px 12px}
-  .mo-day{font-size:22px}
-  .mo-sch,.mo-jn{font-size:13px}
-  .mo-acc{font-size:14px}
-  .mo-ph img{width:32px;height:32px}
+  .mo-cell{padding:8px 11px 8px;gap:3px}
+  .mo-day{font-size:20px}
+  .mo-sch{font-size:13px;line-height:1.14}
+  .mo-jn{font-size:13px;line-height:1.14}
+  .mo-memo{font-size:12px;line-height:1.14}
+  .mo-acc{font-size:13.5px;line-height:1.08}
+  .mo-more{font-size:10.5px;line-height:1.1}
+  .mo-ph img{width:26px;height:26px}
 }
 @media (max-width:760px){
   .month-view{padding:8px 8px calc(12px + var(--safe-b))}
   .mo-week,.mo-grid{gap:4px}
   .month-view{--mo-row-h:auto}
-  .mo-cell{min-height:92px;padding:6px 5px 7px;border-radius:10px}
+  .mo-cell{min-height:92px;height:auto;padding:6px 5px 7px;border-radius:10px}
   .mo-day{font-size:15px}
   .mo-wd,.mo-temp{display:none}
   .mo-sch,.mo-jn,.mo-memo{font-size:10px}
   .mo-acc{font-size:10.5px}
   .mo-ph img{width:20px;height:20px}
-  .mo-bar{gap:6px}
+  .mo-bar{display:flex;flex-direction:column;justify-content:center;gap:6px;padding:0}
+  .mo-nav{width:100%;justify-content:center;gap:6px}
+  .mo-actions{width:100%;justify-content:center}
+  .mo-bar .chip{padding:5px 10px;font-size:11.5px}
+  .mo-bar .chip.today{padding:5px 12px;font-size:11.5px}
   .mo-mnum{font-size:26px}
+  .mo-unit{font-size:14px;margin-right:2px}
+  .mo-year{font-size:13px}
 }
 /* 아주 좁은 폰(≤430px) — 달력은 일정·계좌만 남기고 일지·메모·날씨기온은 감춘다 */
 @media (max-width:430px){
@@ -2152,3 +2166,16 @@ body.dp-open{overflow:hidden}
 .yw-cal-body .yw-accd.up{color:#C8362B}
 .yw-cal-body .yw-accd.down{color:#2F63A8}
 @media (max-width:430px){ .mo-accd{display:none} }
+
+/* ── v1.1.1 동기화 카드 — 저장소 이름이 길어도 잘리지 않고 줄바꿈 (GitHub 비공개 저장소 동기화) ── */
+.sect-sync .gc-sub{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.4;overflow-wrap:anywhere}
+.sect-sync .seg .seg-btn{flex:1;min-width:0;font-size:12px;padding:7px 4px;white-space:normal;line-height:1.25}
+.sect-sync .howto{font-size:11.5px;line-height:1.6}
+.sect-sync .howto code{font-size:11px}
+
+/* ── v1.1.1 구글 캘린더 비공개 주소(.ics) 칸 — 입력 + 보기 버튼 한 줄 ─────────────── */
+.ics-url-row{display:flex;gap:8px;align-items:stretch;min-width:0}
+.ics-url-row .text-input{flex:1 1 auto;min-width:0}
+.ics-url-row .mini-btn{flex:0 0 auto;white-space:nowrap}
+#icsUrlSect .howto{background:var(--sun-soft);border:1px solid #EFD79E;border-radius:10px;padding:9px 12px 9px 28px;color:var(--ink-2)}
+#icsUrlSect .howto li{margin:2px 0}
