@@ -12,8 +12,8 @@
     try {
       const b = window.JangJingukBridge;
       const v = (b && typeof b.appVersion === 'function') ? String(b.appVersion() || '') : '';
-      return v || '1.1.1';
-    } catch (e) { return '1.1.1'; }
+      return v || '1.1.2';
+    } catch (e) { return '1.1.2'; }
   })();
   const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const WEATHERS = [
@@ -92,13 +92,16 @@
   const firstOfMonth = d => new Date(d.getFullYear(), d.getMonth(), 1);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const todayStr = () => ymd(new Date());
+  /** 주차 — 다이어리 종이·월 색인(1~12)과 같은 규칙으로 센다: 일~토 주, 그 주 목요일이 속한 달의 N번째 주.
+      monday 는 state.weekStart(월요일) 그대로 받는다 — 목요일은 월요일 + 3일. (v1.1.2 · Diary v1.7.4)
+      예전 계산은 1월 1일이 목요일인 해의 연말 주를 건너뛰거나 달 경계 주차가 달라졌다. */
+  function weekLabelParts(monday) {
+    const thu = addDays(monday, 3);
+    return { year: thu.getFullYear(), month: thu.getMonth() + 1, nth: Math.ceil(thu.getDate() / 7) };
+  }
   function weekTitleOf(monday) {
-    const y = monday.getFullYear(), m = monday.getMonth();
-    const firstDom = new Date(y, m, 1);
-    const offset = (8 - firstDom.getDay()) % 7;      // 이 달의 첫 월요일까지의 일수
-    const firstMon = new Date(y, m, 1 + offset);
-    const nth = Math.floor((monday - firstMon) / 604800000) + 1;
-    return `${y}년 ${m + 1}월 ${nth}주차`;
+    const p = weekLabelParts(monday);
+    return `${p.year}년 ${p.month}월 ${p.nth}주차`;
   }
   function rangeLabel(monday) {
     const sun = addDays(monday, 6);
@@ -741,6 +744,8 @@
     googleNative: false, googleEmail: '', googleExpiresAt: 0, googleScopes: [],
     weatherPlace: null,               // ☁️ 날씨 지역 { name, lat, lon } — 비어 있으면 서울 (v1.5.7)
     dayFields: null,                  // 📋 일간 화면에 보일 항목 (v1.5.9) — null 이면 모두 보임
+    dayOrder: null,                   // ⇅ 일간 화면 카드 순서 (v1.1.2) — null 이면 기본 순서
+    photoSaveMode: 'optimized',       // 🖼️ 사진 저장 화질·용량 (v1.1.2 · Diary v1.7.8) — optimized(기본) | original
     dayFieldsAt: 0,                   // 이 설정을 마지막으로 바꾼 시각 (동기화에서 새것이 이긴다)
     lastExportAt: 0, lastBackupAt: 0, lastSyncAt: 0,
     /* 📅 구글 캘린더 비공개 iCal 주소 (v1.1.1) — 개인 비밀 주소라 이 기기 localStorage 에만 둔다.
@@ -794,12 +799,160 @@
     saveSettings();
     paintDayFields();
   }
-  /** 일간 화면의 카드 중 꺼 둔 항목을 숨긴다 (계좌 카드의 개장일 규칙과 겹치지 않게 클래스로만) */
+  /* ============================================================
+     ⇅ 일간 화면 카드 순서 바꾸기 (v1.1.2 · Diary v1.7.2 포팅)
+     — settings.dayOrder 에 항목 키의 차례를 저장한다(null 이면 기본 순서).
+     — 화면에는 각 카드의 CSS order 로만 반영해 DOM 구조·기존 저장 구조는 그대로 둔다.
+     — 저장: localStorage(settings.dayOrder) · JSON 백업(prefs) · 드라이브/GitHub 동기화(prefs)
+     ============================================================ */
+  function normalizeDayOrder(list) {
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(k => {
+      if (DAY_FIELD_KEYS.indexOf(k) >= 0 && out.indexOf(k) < 0) out.push(k);
+    });
+    DAY_FIELD_KEYS.forEach(k => { if (out.indexOf(k) < 0) out.push(k); });
+    return out;
+  }
+  function dayOrderList() { return normalizeDayOrder(settings.dayOrder); }
+  function isDefaultDayOrder(list) {
+    const l = normalizeDayOrder(list || settings.dayOrder);
+    return l.every((k, i) => k === DAY_FIELD_KEYS[i]);
+  }
+  function setDayOrder(list) {
+    const next = normalizeDayOrder(list);
+    settings.dayOrder = isDefaultDayOrder(next) ? null : next;
+    settings.dayFieldsAt = Date.now();    // 항목 표시 설정과 같은 시각 하나로 동기화 경쟁을 가린다
+    saveSettings();
+    paintDayFields();
+  }
+  function resetDayOrder() {
+    settings.dayOrder = null;
+    settings.dayFieldsAt = Date.now();
+    saveSettings();
+    paintDayFields();
+  }
+  function moveDayField(key, dir) {
+    const list = dayOrderList();
+    const i = list.indexOf(key);
+    const j = i + (dir < 0 ? -1 : 1);
+    if (i < 0 || j < 0 || j >= list.length) return false;
+    const t = list[i]; list[i] = list[j]; list[j] = t;
+    setDayOrder(list);
+    return true;
+  }
+  function dayFieldDef(k) {
+    return DAY_FIELD_DEFS.find(d => d.k === k) || { k: k, label: k, desc: '' };
+  }
+  /** 카드를 저장한 차례대로 놓는다 — .day-scroll 이 flex(폰)든 grid(넓은 PC)든 order 가 먹는다 */
+  function applyDayOrder() {
+    const list = dayOrderList();
+    $$('#dayView [data-field]').forEach(el => {
+      const i = list.indexOf(el.dataset.field);
+      el.style.order = i >= 0 ? String(i + 1) : '';
+    });
+    const bar = document.querySelector('#dayView .day-order-bar');
+    if (bar) bar.style.order = '0';
+    const foot = document.querySelector('#dayView .day-foot');
+    if (foot) foot.style.order = '99';
+  }
+  function paintDayOrderPanel() {
+    const host = $('#dayOrderList');
+    if (!host) return;
+    const list = dayOrderList();
+    host.innerHTML = list.map((k, i) => {
+      const d = dayFieldDef(k);
+      return `<div class="do-row" data-order-key="${k}">
+        <span class="do-num">${i + 1}</span>
+        <span class="do-label">${d.label}</span>
+        <span class="do-btns">
+          <button type="button" class="mini-btn do-btn do-up" data-order-key="${k}" data-dir="-1"${i === 0 ? ' disabled' : ''} aria-label="${esc(d.label)} 위로">▲ 위로</button>
+          <button type="button" class="mini-btn do-btn do-down" data-order-key="${k}" data-dir="1"${i === list.length - 1 ? ' disabled' : ''} aria-label="${esc(d.label)} 아래로">▼ 아래로</button>
+        </span>
+      </div>`;
+    }).join('');
+    $$('#dayOrderList .do-btn').forEach(b => b.addEventListener('click', () => {
+      const key = b.dataset.orderKey, dir = Number(b.dataset.dir);
+      if (!moveDayField(key, dir)) return;
+      const again = document.querySelector(`#dayOrderList .do-btn[data-order-key="${key}"][data-dir="${dir}"]`);
+      if (again && !again.disabled) { try { again.focus(); } catch (e) { /* 무시 */ } }
+    }));
+    const note = $('#dayOrderNote');
+    if (note) {
+      note.textContent = isDefaultDayOrder(list)
+        ? '기본 순서입니다'
+        : '바꾼 순서가 이 기기에 저장되었습니다 · 동기화하면 다른 기기에도 함께 적용됩니다';
+    }
+  }
+  /* ============================================================
+     🖼️ 사진 저장 화질·용량 (v1.1.2 · Diary v1.7.8)
+     — 새로 추가하는 일반(일간·주간 메모·월별 메모) 사진과 자르기에 적용한다.
+       · optimized(기본): 긴 변 1600px 를 넘을 때만 비율을 지켜 줄이고 JPEG 85%.
+         (이미 1600px 이하인 사진은 키우지 않고, 다시 담은 사진이 원본보다 커지면 원본을 둔다)
+         계좌 캡처는 긴 변 1200px · JPEG 82% — 단 OCR 은 저장 전에 ‘원본 파일’에서 먼저 읽는다.
+       · original: 예전처럼 고른 파일을 다시 압축하지 않고 원본 해상도·화질 그대로 보관한다
+         (브라우저가 못 읽는 형식만 원본 픽셀 그대로 JPEG 95%).
+     — 이미 저장·동기화된 사진은 건드리지 않는다(새로 추가·자르는 사진부터 적용).
+     — 저장: localStorage(settings.photoSaveMode) · JSON 백업(prefs) · 동기화(prefs)
+     ============================================================ */
+  const PHOTO_SAVE_SPEC = {
+    optimized: {
+      day: { maxSide: 1600, quality: 0.85 },
+      account: { maxSide: 1200, quality: 0.82 },
+      cropMaxSide: 1600
+    },
+    original: {
+      day: { maxSide: 0, quality: 0.95 },
+      account: { maxSide: 0, quality: 0.95 },
+      cropMaxSide: 0
+    }
+  };
+  function normalizePhotoSaveMode(v) { return v === 'original' ? 'original' : 'optimized'; }
+  function photoSaveMode() { return normalizePhotoSaveMode(settings.photoSaveMode); }
+  function photoSaveSpec(cat) {
+    const m = photoSaveMode();
+    const spec = PHOTO_SAVE_SPEC[m] || PHOTO_SAVE_SPEC.optimized;
+    return Object.assign({ mode: m, cropMaxSide: spec.cropMaxSide },
+      (cat === 'account' ? spec.account : spec.day));
+  }
+  function photoSaveShortText() {
+    return photoSaveMode() === 'original'
+      ? '원본 화질 그대로 저장됩니다'
+      : '용량 최적화로 저장됩니다 (긴 변 1600px · JPEG 85%)';
+  }
+  function setPhotoSaveMode(mode) {
+    settings.photoSaveMode = normalizePhotoSaveMode(mode);
+    settings.dayFieldsAt = Date.now();    // 항목 표시 설정과 같은 시각 하나로 동기화 경쟁을 가린다
+    saveSettings();
+    paintPhotoSaveMode();
+    return settings.photoSaveMode;
+  }
+  function paintPhotoSaveMode() {
+    const mode = photoSaveMode();
+    $$('#photoSaveOptions input[name="photoSaveMode"]').forEach(el => {
+      el.checked = (el.value === mode);
+    });
+    const note = $('#photoSaveNote');
+    if (note) {
+      note.textContent = mode === 'original'
+        ? '지금은 원본 화질 그대로 — 고른 사진을 다시 줄이지 않고 원본 파일 그대로 보관합니다 (브라우저가 못 읽는 형식만 JPEG 95%). 새 사진부터 적용됩니다.'
+        : '지금은 용량 최적화 — 일반 사진은 긴 변 1600px · JPEG 85%, 계좌 캡처는 OCR을 원본에서 먼저 읽은 뒤 긴 변 1200px · 82%로 보관합니다. 새 사진부터 적용됩니다.';
+    }
+    const dh = $('#dayPhotoHint');
+    if (dh) dh.textContent = photoSaveMode() === 'original'
+      ? '사진은 원본 화질 그대로 저장됩니다 (설정에서 용량 최적화로 바꿀 수 있습니다).'
+      : '사진은 용량 최적화로 저장됩니다 (긴 변 1600px · JPEG 85%) · 설정에서 원본 화질로 바꿀 수 있습니다.';
+    const mh = $('#memoHint');
+    if (mh) mh.textContent = '종이처럼 보는 화면입니다 · 🖼️ 사진 배치를 켜면 옮기고 크기를 바꿉니다 · ＋ 사진은 ' + photoSaveShortText();
+    const ma = $('#memoAddPhoto');
+    if (ma) ma.title = photoSaveShortText();
+  }
+  /** 일간 화면의 카드 중 꺼 둔 항목을 숨기고(계좌 카드의 개장일 규칙과 겹치지 않게 클래스로만) 저장한 차례로 놓는다 */
   function paintDayFields() {
     $$('#dayView [data-field]').forEach(el => {
       const k = el.dataset.field;
       el.classList.toggle('field-off', !dayFieldsOn(k));
     });
+    applyDayOrder();
     paintDayFieldsPanel();
   }
   function paintDayFieldsPanel() {
@@ -824,6 +977,7 @@
         ? `${off}개 항목을 숨겼습니다 · 적어 둔 내용은 그대로 저장되어 있습니다`
         : '모든 항목을 보입니다 (기본값)';
     }
+    paintDayOrderPanel();
   }
   /** 항목을 켜고 끈 뒤 지금 보는 화면을 다시 그린다 — 주간 종이·PDF, 월간 달력·PDF 도 같은 설정을 쓴다 */
   function refreshAfterFieldChange() {
@@ -832,23 +986,40 @@
     if (state.view === 'week') { renderWeek().catch(() => {}); return; }
     if (state.view === 'month') { renderMonth().catch(() => {}); }
   }
-  /** 동기화·백업에서 받은 항목 설정 — 더 새것일 때만 이 기기에 적용한다 */
+  /** 동기화·백업에서 받은 항목·순서·사진 저장 모드 — 더 새것일 때만 이 기기에 적용한다
+      (v1.5.9 · dayOrder v1.1.2 · photoSaveMode v1.1.2) */
   function applyPrefs(prefs) {
     if (!prefs || typeof prefs !== 'object') return false;
     const ts = Number(prefs.updatedAt || prefs.dayFieldsAt || 0);
-    if (!prefs.dayFields || typeof prefs.dayFields !== 'object') return false;
+    const hasFields = !!(prefs.dayFields && typeof prefs.dayFields === 'object');
+    const hasOrder = Array.isArray(prefs.dayOrder);
+    const hasPhoto = prefs.photoSaveMode === 'optimized' || prefs.photoSaveMode === 'original';
+    if (!hasFields && !hasOrder && !hasPhoto) return false;
     if (ts && ts <= Number(settings.dayFieldsAt || 0)) return false;
-    const next = {};
-    DAY_FIELD_KEYS.forEach(k => { next[k] = prefs.dayFields[k] !== false; });
-    settings.dayFields = next;
+    if (hasFields) {
+      const next = {};
+      DAY_FIELD_KEYS.forEach(k => { next[k] = prefs.dayFields[k] !== false; });
+      settings.dayFields = next;
+    }
+    if (hasOrder) {
+      const ord = normalizeDayOrder(prefs.dayOrder);
+      settings.dayOrder = isDefaultDayOrder(ord) ? null : ord;
+    }
+    if (hasPhoto) settings.photoSaveMode = normalizePhotoSaveMode(prefs.photoSaveMode);
     settings.dayFieldsAt = ts || Date.now();
     saveSettings();
     paintDayFields();
+    paintPhotoSaveMode();
     refreshAfterFieldChange();
     return true;
   }
   function prefsPayload() {
-    return { dayFields: dayFieldsComplete(), updatedAt: Number(settings.dayFieldsAt || 0) };
+    return {
+      dayFields: dayFieldsComplete(),
+      dayOrder: dayOrderList(),
+      photoSaveMode: photoSaveMode(),
+      updatedAt: Number(settings.dayFieldsAt || 0)
+    };
   }
 
   /* ---------------- 안드로이드 브리지 ---------------- */
@@ -1009,27 +1180,48 @@
   const PHOTO_MAX_SIDE = 1080;      // 예전 일간 사진 규격 — 새 사진에는 쓰지 않는다(백업 호환용으로만 남김)
   const PHOTO_QUALITY = 0.95;       // 다시 담아야 할 때(브라우저가 못 읽는 형식)의 화질
   const MEMO_PHOTO_QUALITY = 0.95;  // 월별 메모와 같은 값 — 이름만 옛 호환용
-  /** 사진 파일을 원본 해상도·화질 그대로 담는다 (일간·계좌·월별 메모 모두) */
+  /** 사진 파일을 담는다 — 설정(용량 최적화/원본)에 따라 해상도·화질을 정한다 (v1.1.2 · Diary v1.7.8)
+      · 용량 최적화(기본): 일반 사진 긴 변 1600px · JPEG 85%, 계좌 캡처 긴 변 1200px · 82%
+        (이미 그보다 작은 사진은 키우지 않고, 다시 담은 JPEG 이 원본보다 커지면 원본을 둔다)
+      · 원본 화질 그대로: 예전처럼 고른 파일을 다시 인코딩하지 않고 그대로 담는다 */
   async function importPhotoFile(file, dayDate, cat) {
     const { img, url } = await loadImage(file);
     try {
       const nw = img.naturalWidth || img.width || 1, nh = img.naturalHeight || img.height || 1;
-      // 원본 해상도·화질 그대로 — 다시 인코딩하지 않고 고른 파일을 그대로 담는다.
-      // (브라우저가 읽을 수 있는 다른 형식만 원본 픽셀 수 그대로 JPEG 로 담는다)
+      const opt = photoSaveSpec(cat || 'day');
+      const keepType = /^image\/(jpeg|png|webp)$/i.test(file.type || '');
       let blob = file;
-      if (!/^image\/(jpeg|png|webp)$/i.test(file.type || '')) {
+      let outW = nw, outH = nh;
+      if (opt.maxSide > 0) {
+        const longSide = Math.max(nw, nh);
+        const shrunk = longSide > opt.maxSide;
+        const targetW = shrunk ? Math.max(1, Math.round(nw * opt.maxSide / longSide)) : nw;
+        const targetH = shrunk ? Math.max(1, Math.round(nh * opt.maxSide / longSide)) : nh;
+        const full = document.createElement('canvas');
+        drawTo(full, img, opt.maxSide);          // maxSide 넘을 때만 비율 유지 축소(작은 사진은 그대로)
+        const made = await canvasBlob(full, opt.quality);
+        full.width = 0; full.height = 0;          // 큰 캔버스 메모리를 바로 놓아 준다
+        // 축소하지 않은 작은 사진이 원본보다 커지면(이미 작게 압축된 PNG 등) 원본을 그대로 둔다.
+        // 축소한 사진은 해상도를 낮춘 것이 목적이라 만든 JPEG 을 쓴다.
+        if (made && (shrunk || !keepType || made.size < file.size)) {
+          blob = made; outW = targetW; outH = targetH;
+        }
+      } else if (!keepType) {
+        // 원본 화질 — 브라우저가 읽을 수 있는 다른 형식만 원본 픽셀 수 그대로 JPEG 95% 로 담는다
         const full = document.createElement('canvas');
         drawTo(full, img, Math.max(nw, nh));      // 해상도 축소 없음
-        const made = await canvasBlob(full, PHOTO_QUALITY);
+        const made = await canvasBlob(full, opt.quality);
+        full.width = 0; full.height = 0;
         if (made) blob = made;
       }
       const thumb = document.createElement('canvas');
       drawTo(thumb, img, 240);
       const tBlob = await canvasBlob(thumb, 0.7);
+      thumb.width = 0; thumb.height = 0;
       try { img.src = ''; } catch (e) { /* 무시 */ }
       const rec = {
         id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-        day: dayDate, cat: cat || 'day', blob, thumb: tBlob, w: nw, h: nh, ts: Date.now()
+        day: dayDate, cat: cat || 'day', blob, thumb: tBlob, w: outW, h: outH, ts: Date.now()
       };
       await putPhoto(rec);
       return { id: rec.id, w: rec.w, h: rec.h, ts: rec.ts };
@@ -1056,7 +1248,8 @@
     if (long && long <= SCREEN_PHOTO_KEEP) return src;        // 원본이 이미 충분히 선명하다
     const hit = screenPhotoCache.get(rec.id);
     if (hit && hit.src === src && hit.blob) return hit.blob;
-    if (rec.screen) {                                          // 지난번에 만들어 둔 사본
+    // 지난번에 만들어 둔 사본 — 단, 썸네일만 한 사본은 버린다 (v1.1.2 · Diary v1.7.6)
+    if (rec.screen && rec.screen.size > (rec.thumb ? rec.thumb.size * 2 : 0)) {
       screenPhotoCache.set(rec.id, { src, blob: rec.screen });
       return rec.screen;
     }
@@ -1075,12 +1268,17 @@
         try { img.src = ''; } catch (e) { /* 무시 */ }
         URL.revokeObjectURL(url);
       } catch (e) { out = null; }
-      if (!out) out = rec.thumb || src;                        // 못 줄였으면 지금 있는 것으로
+      // 못 줄였으면 썸네일이 아니라 원본을 쓴다 — 썸네일을 사본으로 저장하면
+      // 그 사진이 영영 희미하게 보인다 (v1.1.2 · Diary v1.7.6)
+      if (!out) return src;
       screenPhotoCache.set(rec.id, { src, blob: out });
       if (out !== src) {
         // 다음에 열 때 다시 만들지 않게 사본을 사진 기록에 함께 담아 둔다 (원본이 그대로일 때만)
+        // v1.1.2 — IndexedDB 에서 다시 읽은 Blob 은 같은 객체가 아니므로 시각(ts)·크기로 원본이 그대로인지 본다
         getPhoto(rec.id).then(fresh => {
-          if (fresh && fresh.blob === rec.blob) { fresh.screen = out; return putPhoto(fresh); }
+          const same = fresh && fresh.ts === rec.ts && fresh.blob && rec.blob &&
+            fresh.blob.size === rec.blob.size && fresh.w === rec.w && fresh.h === rec.h;
+          if (same) { fresh.screen = out; return putPhoto(fresh); }
         }).catch(() => { /* 저장 실패해도 화면은 선명하다 */ });
       }
       return out;
@@ -1272,45 +1470,60 @@
     if (!cropState) return null;
     const c = cropState;
     const img = $('#cropImg');
+    const shot = photoSaveSpec('day');
     const sx = Math.max(0, Math.round(c.box.x / 100 * c.nw));
     const sy = Math.max(0, Math.round(c.box.y / 100 * c.nh));
     const cw = Math.max(8, Math.min(Math.round(c.box.w / 100 * c.nw), c.nw - sx));
     const ch = Math.max(8, Math.min(Math.round(c.box.h / 100 * c.nh), c.nh - sy));
+    // 용량 최적화에서도 자른 결과가 1600px 를 넘을 때만 비율 유지로 줄인다.
+    // 1600px 이내면 다시 줄이지 않고 화질 0.95 로 담아, 한 번 최적화된 사진을 자를 때 또 뭉개지지 않게 한다.
+    const cropLimit = shot.cropMaxSide || 0;
+    const longCrop = Math.max(cw, ch);
+    const shrunk = cropLimit > 0 && longCrop > cropLimit;
+    const cwOut = shrunk ? Math.max(1, Math.round(cw * cropLimit / longCrop)) : cw;
+    const chOut = shrunk ? Math.max(1, Math.round(ch * cropLimit / longCrop)) : ch;
+    const src = await getPhoto(c.pid);
+    // 화면에 작게 떠 있는 <img> 가 아니라 원본 파일에서 바로 뜬다 — 폰 웹뷰가 화면용으로
+    // 줄여 디코드한 그림을 자르면 결과가 희미해질 수 있다 (v1.1.2 · Diary v1.7.6)
+    let bmp = null;
+    try { if (src && src.blob && window.createImageBitmap) bmp = await createImageBitmap(src.blob); } catch (e) { bmp = null; }
     const canvas = document.createElement('canvas');
-    canvas.width = cw;
-    canvas.height = ch;
+    canvas.width = cwOut;
+    canvas.height = chOut;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, cw, ch);
-    ctx.drawImage(img, sx, sy, cw, ch, 0, 0, cw, ch);
-    const src = await getPhoto(c.pid);
-    // 원본 화질 그대로 — 자른 픽셀을 줄이지도, 뭉개지지도 않게 (v1.3.3: 일간 사진도)
-    const quality = PHOTO_QUALITY;
+    ctx.fillRect(0, 0, cwOut, chOut);
+    ctx.drawImage(bmp || img, sx, sy, cw, ch, 0, 0, cwOut, chOut);
+    if (bmp && bmp.close) bmp.close();
+    // 1600px 로 줄인 경우만 0.88, 그 밖에는 화질 0.95 — 자른 픽셀을 다시 뭉개지 않는다
+    const quality = shrunk ? 0.88 : PHOTO_QUALITY;
     // 썸네일은 자른 캔버스에서 바로 뽑는다 — 저장된 사진을 다시 읽어 디코드하지 않아 빠르다 (v1.2.3)
     const thumbCanvas = document.createElement('canvas');
     drawTo(thumbCanvas, canvas, 240);
     const [blob, thumb] = await Promise.all([canvasBlob(canvas, quality), canvasBlob(thumbCanvas, 0.7)]);
+    canvas.width = 0; canvas.height = 0;               // 큰 캔버스 메모리를 바로 놓아 준다 (v1.7.6)
+    thumbCanvas.width = 0; thumbCanvas.height = 0;
     if (!blob) { toast('자르지 못했습니다', 2600); return null; }
     const rec = src || await getPhoto(c.pid);
     if (!rec) { toast('사진을 찾지 못했습니다', 2600); return null; }
     rec.blob = blob;
     rec.thumb = thumb;
-    rec.w = cw;
-    rec.h = ch;
+    rec.w = cwOut;
+    rec.h = chOut;
     rec.ts = Date.now();
     delete rec.screen;                       // 원본이 바뀌었으니 예전 선명한 사본은 버린다 (v1.3.12)
     screenPhotoCache.delete(c.pid);
     await putPhoto(rec);
-    await syncPhotoDims(c.pid, cw, ch);
+    await syncPhotoDims(c.pid, cwOut, chOut);
     closeCropModal();
     revokeAll();
-    toast(`사진을 ${cw}×${ch}로 잘랐습니다`, 3000);
+    toast(`사진을 ${cwOut}×${chOut}로 잘랐습니다`, 3000);
     if (!$('#lightbox').classList.contains('hidden')) await paintLightbox();
     const view = state.view;
     if (view === 'memo') await renderMemo();
     else if (view === 'week') await renderWeek();
     else { state.dayData = await getDay(state.day); await renderDay(); }
-    return { w: cw, h: ch };
+    return { w: cwOut, h: chOut };
   }
   /** 사진을 다시 잘라 비율이 바뀌면 그 사진을 쓰는 모든 기록의 크기 정보를 맞춘다 */
   async function syncPhotoDims(pid, w, h) {
@@ -1394,7 +1607,8 @@
     if (state.view === 'month') {
       const d = parseYmd(state.monthFirst || todayStr());
       t.textContent = `${d.getFullYear()}년 ${d.getMonth() + 1}월`;
-      r.textContent = '한 달 달력 · 일정 · 일지 · 계좌 합산 · 사진';
+      r.textContent = '한 달 달력 · 일정 · 일지 · 계좌 합산 · 사진' +
+        (ymd(new Date(d.getFullYear(), d.getMonth(), 1)) === monthFirstOf(todayStr()) ? ' · 이번 달' : '');
     } else if (state.view === 'week') {
       t.textContent = weekTitleOf(state.weekStart);
       // v1.4.1 — 목록 보기도 다이어리 보기와 같은 일~토 주로 보여 준다 (두 화면의 날짜가 어긋나지 않게)
@@ -1621,8 +1835,9 @@
     const photos = hasPhoto
       ? await photoLayerHtml({ date: weekMemoKeyOf(ds), photos: wm.photos }, prefix, urlFn)
       : '';
-    const bodyCls = 'wd-wm-body' + (hasPhoto ? ' wm-has-photo' : '');
-    const pdfBodyCls = 'yw-wm-body' + (hasPhoto ? ' wm-has-photo' : '');
+    const hasText = !!(wm.note && String(wm.note).trim());     // v1.1.2 (Diary v1.7.7) — 빈 줄·엔터만으론 막을 깔지 않는다
+    const bodyCls = 'wd-wm-body' + (hasPhoto ? ' wm-has-photo' : '') + (hasText ? ' wm-has-text' : '');
+    const pdfBodyCls = 'yw-wm-body' + (hasPhoto ? ' wm-has-photo' : '') + (hasText ? ' wm-has-text' : '');
     // ✍️ MEMO 칸 손글씨 (v1.5.7) — 화면·PDF 같은 canvas
     const wmDraw = drawHasInk(wm.draw) ? (drawMap.set('m:' + ds, wm.draw), drawCanvasHtml(prefix, 'm:' + ds)) : '';
     // 🔍 는 글 입력칸(z-index 2)보다 위(z-index 3)에 따로 얹는다 — 사진 위에 있어도 눌린다
@@ -1647,7 +1862,8 @@
           <button type="button" class="wd-wm-add" aria-label="이번 주 메모에 사진 추가">＋ 사진</button></div>
         <div class="wd-memo-body ${bodyCls}">
           <textarea class="wd-wm-input" rows="1" maxlength="4000" spellcheck="false"
-            placeholder="이번 주 메모…" aria-label="이번 주 메모">${esc(wm.note || '')}</textarea>
+            placeholder="이번 주 메모…" aria-label="이번 주 메모">
+${esc(wm.note || '')}</textarea>
           ${photos}
           ${zooms}
           ${wmDraw}
@@ -1741,6 +1957,18 @@
     updateHeader();
   }
 
+  /** MEMO 글 입력칸 높이를 쓴 줄만큼으로 맞춘다 (v1.1.2 · Diary v1.7.7)
+      칸 전체를 덮던 입력칸이 종이색 막을 사진 전체에 깔아, 엔터만 쳐도
+      사진이 희미해 보였다. 이제 막은 글자 줄 뒤에만 깔린다(PDF 와 같은 모양). */
+  function fitWeekMemoInput(ta) {
+    if (!ta) return;
+    const body = ta.closest ? ta.closest('.wd-wm-body') : null;
+    if (body) body.classList.toggle('wm-has-text', !!String(ta.value || '').trim());
+    ta.style.height = 'auto';
+    const cap = body ? body.clientHeight : 0;
+    const h = ta.scrollHeight;
+    ta.style.height = (cap > 0 ? Math.min(h, cap) : h) + 'px';
+  }
   /** 주간 MEMO 칸 조작 — 칸을 눌러 글쓰기, ＋ 사진으로 사진 붙이기 (v1.4.0) */
   function bindWeekMemoCell() {
     const cell = $('#wdPage .wd-wm');
@@ -1749,7 +1977,8 @@
     const ta = $('.wd-wm-input', cell);
     const body = $('.wd-wm-body', cell);
     if (ta) {
-      ta.addEventListener('input', () => scheduleWeekMemoSave(key, ta.value));
+      fitWeekMemoInput(ta);
+      ta.addEventListener('input', () => { fitWeekMemoInput(ta); scheduleWeekMemoSave(key, ta.value); });
       ta.addEventListener('blur', () => { flushWeekMemoSave(key, ta.value).catch(() => { /* 다음 입력에서 다시 */ }); });
     }
     if (body && ta) {
@@ -1840,14 +2069,8 @@
       const d = new Date(ym.year, ym.month, 1);
       return goDiaryMonthWeeks(d.getFullYear(), d.getMonth() + 1);
     }
-    const wk = diaryWeekInfo();
-    const month = weekMonthOf(wk.start);
-    const weeks = weeksOfMonth(wk.year, month);
-    const idx = weeks.findIndex(w => ymd(w.start) === ymd(wk.start));
-    if (idx >= 0 && idx === weeks.length - 1) {
-      const d = new Date(wk.year, month, 1);         // month 는 1~12 → 다음 달의 1일
-      return goDiaryMonthWeeks(d.getFullYear(), d.getMonth() + 1);
-    }
+    // v1.1.2 (Diary v1.7.4) — 주간 장은 늘 정확히 7일씩 넘긴다
+    // (weeksOfMonth 목록을 거치면 1월 1일이 목요일인 해에 연말 주가 건너뛰어진다)
     state.weekStart = addDays(state.weekStart, 7);
     await renderWeekDiary();
   }
@@ -1860,18 +2083,7 @@
       await renderWeekDiary();
       return;
     }
-    const wk = diaryWeekInfo();
-    const month = weekMonthOf(wk.start);
-    const weeks = weeksOfMonth(wk.year, month);
-    const idx = weeks.findIndex(w => ymd(w.start) === ymd(wk.start));
-    if (idx === 0) {
-      const prev = new Date(wk.year, month - 2, 1);
-      const prevWeeks = weeksOfMonth(prev.getFullYear(), prev.getMonth() + 1);
-      if (prevWeeks.length) {
-        state.weekStart = addDays(prevWeeks[prevWeeks.length - 1].start, 1);
-        return renderWeekDiary();
-      }
-    }
+    // v1.1.2 (Diary v1.7.4) — diaryGoNext 와 같은 이유로 목록을 거치지 않고 7일씩 되돌아간다
     state.weekStart = addDays(state.weekStart, -7);
     await renderWeekDiary();
   }
@@ -2047,7 +2259,7 @@
       return;
     }
     if (state.photoMode) {
-      hint.textContent = '사진을 눌러 선택한 뒤 끌어 옮기고, 모서리를 끌거나 아래 버튼으로 크기를 바꿉니다 · 이 자리 그대로 PDF에 찍힙니다';
+      hint.textContent = '사진을 눌러 선택한 뒤 끌어 옮기고, 아래 버튼으로 크기·자르기·삭제를 합니다 · 이 자리 그대로 PDF에 찍힙니다';
       return;
     }
     if (state.penMode) {
@@ -2601,11 +2813,9 @@
     const item = diaryMemoItem(el.dataset.id);
     if (!rec || !item || !$('#wmsStage')) return;
     const onHandle = !!(ev.target.closest && ev.target.closest('.wms-handle'));
-    const sel = state.photoSel;
-    const wasSel = !!(sel && sel.kind === 'diaryMemo' && sel.itemId === item.id);
     ev.preventDefault();
     ev.stopPropagation();
-    if (!wasSel) { selectDiaryMemoPhoto(item.id, item.photoId); return; }   // 먼저 선택만 — 끌어도 움직이지 않는다
+    selectDiaryMemoPhoto(item.id, item.photoId);   // v1.1.2 (Diary v1.7.5) — 선택과 끌기를 한 번의 터치로
     diaryMemoDragStart(ev, el, item, onHandle ? 'resize' : 'move');
   }
   function diaryMemoDragStart(ev, el, item, mode) {
@@ -2734,7 +2944,7 @@
     const cur = selectedPhoto();
     const bar = $('#wdPhotoBar');
     if (bar) bar.classList.toggle('hidden', !state.photoMode);
-    ['#wpbSmall', '#wpbNormal', '#wpbLarge', '#wpbMinus', '#wpbPlus', '#wpbCrop', '#wpbReset'].forEach(id => {
+    ['#wpbSmall', '#wpbNormal', '#wpbLarge', '#wpbMinus', '#wpbPlus', '#wpbCrop', '#wpbReset', '#wpbDelete'].forEach(id => {
       const b = $(id);
       if (b) b.disabled = !cur;
     });
@@ -2831,14 +3041,7 @@
       미선택 상태에서는 자리가 그대로이고, 선택된 사진을 다시 끌면 그때 이동·크기 조절된다. */
   function photoDragStart(ev, el, mode) {
     if (ev.button !== undefined && ev.button !== 0) return;
-    const sel = state.photoSel;
-    const wasSel = !!(sel && sel.kind !== 'diaryMemo' && sel.date === el.dataset.date && sel.pid === el.dataset.pid);
-    if (!wasSel) {                       // 미선택 → 선택만 (끌어도 움직이지 않는다)
-      if (ev.cancelable) ev.preventDefault();
-      ev.stopPropagation();
-      selectPhoto(el.dataset.date, el.dataset.pid);
-      return;
-    }
+    // v1.1.2 (Diary v1.7.5) — 미선택 사진도 누른 채 바로 끌 수 있게 (선택만 되고 안 움직이던 첫 터치 제거)
     delete el.dataset.auto;              // 손으로 잡으면 자동 배치에서 빠진다 (v1.5.2)
     const lb = photoLayerOf(el);
     if (!lb) return;
@@ -2941,6 +3144,41 @@
     await renderWeekDiary();
     selectPhoto(cur.date, cur.pid);
     toast('사진을 기본 자리로 되돌렸습니다', 2200);
+  }
+  /** 배치 바 [🗑 삭제] — 고른 사진을 바로 지운다 (v1.1.2 · Diary v1.7.7)
+      예전에는 크게 보기(🔍) 안 휴지통으로만 지울 수 있어, 주간 메모에 붙인
+      사진을 지울 방법이 안 보였다. 되돌리기는 그대로 있다. */
+  async function deleteSelectedPhoto() {
+    const cur = selectedPhoto();
+    if (!cur) { toast('먼저 사진을 눌러 선택하세요', 2400); return; }
+    if (cur.kind === 'diaryMemo') { await deleteDiaryMemoPhoto(cur.item); return; }
+    state.photoSel = null;
+    if (cur.kind === 'weekMemo') {
+      await deleteWeekMemoPhoto(weekMemoDateOf(cur.date), cur.pid);
+      return;
+    }
+    await deleteWeekDayPhoto(cur.date, cur.pid);
+  }
+  /** 주간 날짜 칸 사진을 그 날짜 기록에서 지운다 (일간 화면을 거치지 않는다) */
+  async function deleteWeekDayPhoto(dateKey, pid) {
+    const day = await getDay(dateKey);
+    const list = day.photos || [];
+    const idx = list.findIndex(p => p.id === pid);
+    if (idx < 0) return;
+    const meta = list[idx];
+    day.photos = list.filter(p => p.id !== pid);
+    await putDay(day);
+    if (state.weekDays) state.weekDays[dateKey] = day;
+    if (state.dayData && state.dayData.date === dateKey) state.dayData = day;
+    closeLightbox();
+    await removePhotoNow(pid, async () => {
+      const d2 = await getDay(dateKey);
+      d2.photos = d2.photos || [];
+      d2.photos.splice(Math.min(idx, d2.photos.length), 0, meta);
+      await putDay(d2);
+      if (state.weekDays) state.weekDays[dateKey] = d2;
+      await renderWeekDiary();
+    }, () => renderWeekDiary());
   }
   /** ○월 메모 장은 종이 한 장이 화면에 통째로 들어오게 폭을 맞춘다 —
       v1.5.2 부터 주간 장과 같은 transform: scale 로 확대한다(zoom 은 Safari 에서
@@ -3251,10 +3489,7 @@
         return;                       // 글자 영역은 memoNoteTextDown 이 직접 다룬다
       }
       ev.preventDefault();
-      // v1.2.1 — 선택되지 않은 사진·글상자는 먼저 선택만 한다.
-      // (건드리기만 해도 바로 끌려가던 문제: 손가락을 살짝 끌어도 미선택이면 움직이지 않는다)
-      if (!wasSel) { selectMemoItem(item.id); return; }
-      selectMemoItem(item.id);
+      selectMemoItem(item.id);   // v1.1.2 (Diary v1.7.5) — 선택과 끌기를 한 번의 터치로
       memoDragStart(ev, item, onHandle ? 'resize' : 'move', already);
     });
     return el;
@@ -3282,11 +3517,7 @@
     if (ev.button !== undefined && ev.button !== 0) return;
     if (!state.memo.photoMode) return;        // 종이 보기에서는 글자 고치기·이동 없음 (v1.2.2)
     const wasSel = state.memo.sel === item.id;
-    if (!wasSel) {
-      selectMemoItem(item.id);
-      if (ev.cancelable) ev.preventDefault();     // 첫 톡은 선택만 (글자 편집·이동은 다시 톡·끌기)
-      return;
-    }
+    if (!wasSel) selectMemoItem(item.id);   // v1.1.2 (Diary v1.7.5) — 끌면 바로 이동, 톡이면 선택만
     const sx = ev.clientX, sy = ev.clientY;
     let dragging = false;
     const cleanup = () => {
@@ -4674,7 +4905,7 @@
     if (!list.length) {
       const d = document.createElement('div');
       d.className = 'photo-empty';
-      d.textContent = '계좌 캡처 없음 · ‘＋ 계좌 캡처 첨부’로 추가하세요 (원본 화질 그대로 담김)';
+      d.textContent = '계좌 캡처 없음 · ‘＋ 계좌 캡처 첨부’로 추가하세요 (' + photoSaveShortText() + ')';
       host.appendChild(d);
     }
   }
@@ -4682,6 +4913,19 @@
   /* ---------------- 계좌 캡처 한국어 OCR (앱 전용) ---------------- */
   /** 네이티브 ML Kit 브리지가 있는지 (브라우저 미리보기에는 없음) */
   const OCR_READY = !!(Bridge && Bridge.ocrBegin);
+  /* v1.1.2 (Diary v1.7.8) — 미리보기 점검용 OCR 대체(테스트에서만). 실제 앱은 늘 네이티브 ocrCall 을 쓴다. */
+  let ocrCallOverride = null;
+  function ocrAvailable() { return OCR_READY || !!ocrCallOverride; }
+  function runOcr(blob) {
+    if (ocrCallOverride) return Promise.resolve().then(() => ocrCallOverride(blob));
+    return ocrCall(blob);
+  }
+  /** 새로 고른 캡처 파일 — 저장본을 줄이기 전에 '원본 파일'에서 바로 글자를 읽는다 (v1.1.2 · Diary v1.7.8) */
+  async function ocrOriginalFile(file) {
+    if (!ocrAvailable()) return null;
+    try { return await runOcr(file); }
+    catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
+  }
 
   /** 사진 Blob 을 청크로 넘겨 네이티브 ML Kit 한국어 OCR 로 글자·금액을 읽는다. */
   function ocrCall(blob) {
@@ -4708,11 +4952,11 @@
     });
   }
 
-  /** 사진 한 장을 읽어 금액 후보를 돌려준다. */
+  /** 저장된 사진 한 장을 읽어 금액 후보를 돌려준다. (다시 읽기 · 예전 캡처) */
   async function ocrPhoto(meta) {
     const rec = await getPhoto(meta.id);
     if (!rec || !rec.blob) return null;
-    return await ocrCall(rec.blob);
+    return await runOcr(rec.blob);
   }
 
   /**
@@ -4819,17 +5063,19 @@
     return { filled, pending: base.pending };
   }
 
-  /** 새로 붙인 캡처들을 차례로 읽어 칸을 채운다. 캡처별 목표(aim)가 있으면 그 칸에 넣는다. */
-  async function readAmountsFromCaptures(list, dayArg) {
+  /** 새로 붙인 캡처들을 차례로 읽어 칸을 채운다. 캡처별 목표(aim)가 있으면 그 칸에 넣는다.
+      preOcr: 방금 원본 파일에서 미리 읽어 둔 결과 { [photoId]: result } (v1.1.2 · Diary v1.7.8 — 원본 OCR) */
+  async function readAmountsFromCaptures(list, dayArg, preOcr) {
     const target = dayArg || dayForEdit();
-    if (!OCR_READY || !target) return false;
+    if (!ocrAvailable() || !target) return false;
     let filledAll = [];
     let pendingAny = null;
     busy(true, '캡처에서 금액을 읽는 중…');
     try {
       for (const meta of list) {
         try {
-          const res = await ocrPhoto(meta);
+          const hasPre = !!(preOcr && meta && Object.prototype.hasOwnProperty.call(preOcr, meta.id));
+          const res = hasPre ? preOcr[meta.id] : await ocrPhoto(meta);
           if (res && res.ok) {
             const r = await applyOcrResult(target, res, meta && meta.aim ? { aim: meta.aim } : null);
             filledAll = filledAll.concat(r.filled || []);
@@ -4877,7 +5123,7 @@
     el.classList.remove('ok');
     const ocr = day && day.account && day.account.ocr;
     if (!ocr) {
-      el.textContent = OCR_READY
+      el.textContent = ocrAvailable()
         ? '계좌 캡처를 올리면 앱이 글자를 읽어 빈 칸을 채워 줍니다. 칸마다 있는 📷 로 올리면 그 칸에 바로 들어갑니다.'
         : '금액 자동 인식은 앱(APK)에서 동작합니다. 지금은 직접 입력해 주세요.';
       return;
@@ -7309,19 +7555,9 @@
       photos += (d.photos || []).length;
     });
     host.innerHTML = `
-      <div class="mo-bar">
-        <div class="mo-nav">
-          <button type="button" class="chip mo-prev" id="moPrev" aria-label="이전 달">‹ 이전 달</button>
-          <div class="mo-title">
-            <span class="mo-mnum">${first.getMonth() + 1}</span><span class="mo-unit">월</span>
-            <span class="mo-year">${first.getFullYear()}년</span>
-          </div>
-          <button type="button" class="chip mo-next" id="moNext" aria-label="다음 달">다음 달 ›</button>
-        </div>
-        <div class="mo-actions">
-          <button type="button" class="chip today" id="moToday">이번 달</button>
-          <button type="button" class="chip" id="moPdf">🖨️ 이 달 PDF</button>
-        </div>
+      <!-- v1.1.2 (Diary v1.7.5) — 날짜 이동은 맨 위 한 줄(◀ 제목 ▶)만. 월간 아래 머리줄은 이 달 PDF 단추만 남긴다 -->
+      <div class="mo-actions-row">
+        <button type="button" class="chip" id="moPdf">🖨️ 이 달 PDF</button>
       </div>
       <div class="mo-week">
         ${WEEKDAYS.map((w, i) => `<span class="mo-weekday${i === 0 ? ' sun' : (i === 6 ? ' sat' : '')}">${w}</span>`).join('')}
@@ -7330,10 +7566,7 @@
       <div class="mo-foot">${count}일 기록 · 사진 ${photos}장 · 칸을 누르면 그날 일간으로 이동합니다 · 구글 캘린더 일정은 연결하면 저절로 채워집니다</div>`;
     fitMonthCells(host);
     $$('#monthView .mo-cell').forEach(b => b.addEventListener('click', () => openDay(b.dataset.date)));
-    const prev = $('#moPrev'), next = $('#moNext'), today = $('#moToday'), pdf = $('#moPdf');
-    if (prev) prev.addEventListener('click', () => stepMonth(-1));
-    if (next) next.addEventListener('click', () => stepMonth(1));
-    if (today) today.addEventListener('click', () => { state.monthFirst = monthFirstOf(todayStr()); renderMonth(); });
+    const pdf = $('#moPdf');
     if (pdf) pdf.addEventListener('click', () => printMonthCalendar(first.getFullYear(), first.getMonth() + 1));
     updateHeader();
     autoFetchCalendar().catch(() => {});
@@ -8072,6 +8305,7 @@
     const note = $('#icsUrlState');
     if (note) note.textContent = icsLastText();
   }
+  let icsInFlight = null;
   async function syncICSFromUrl(opts) {
     opts = opts || {};
     const url = String(opts.url != null ? opts.url : (settings.icsUrl || '')).trim();
@@ -8086,31 +8320,38 @@
       return { ok: false, error: settings.icsLastError };
     }
     if (url !== settings.icsUrl) { settings.icsUrl = url; saveSettings(); }
-    if (!opts.silent) busy(true, '구글 캘린더에서 일정을 불러오는 중…');
-    try {
-      const text = await icsFetchText(url);
-      if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('.ics 형식이 아닙니다 — 구글 캘린더의 iCal 비공개 주소를 확인해 주세요');
-      const events = parseICSEvents(text);
-      const range = icsRange();
-      const occ = expandICSEvents(events, range.from, range.to);
-      const res = await applyICSEvents(occ, 'icsurl');
-      settings.icsLastFetchAt = Date.now();
-      settings.icsLastCount = occ.length;
-      settings.icsLastAdded = res.added;
-      settings.icsLastError = '';
-      saveSettings();
-      paintICS();
-      if (!opts.silent) {
-        toast(`구글 캘린더에서 일정 ${occ.length}개를 불러왔습니다 · 새로 ${res.added}개`, 4200);
-      }
-      await refreshAfterICS();
-      return { ok: true, events: events.length, occurrences: occ.length, added: res.added, days: res.days };
-    } catch (e) {
-      settings.icsLastError = String((e && e.message) || e);
-      saveSettings(); paintICS();
-      if (!opts.silent) toast('캘린더 불러오기 실패: ' + settings.icsLastError, 4800);
-      return { ok: false, error: settings.icsLastError };
-    } finally { if (!opts.silent) busy(false); }
+    // v1.1.2 — [저장 및 불러오기] 와 3.5초 자동 불러오기가 겹쳐 두 번 받으면 같은 일정을
+    // 동시에 쓰다가 ‘새로 N개’가 어긋났다. 받는 중이면 그 약속을 함께 쓴다.
+    if (icsInFlight) return icsInFlight;
+    const run = (async () => {
+      if (!opts.silent) busy(true, '구글 캘린더에서 일정을 불러오는 중…');
+      try {
+        const text = await icsFetchText(url);
+        if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error('.ics 형식이 아닙니다 — 구글 캘린더의 iCal 비공개 주소를 확인해 주세요');
+        const events = parseICSEvents(text);
+        const range = icsRange();
+        const occ = expandICSEvents(events, range.from, range.to);
+        const res = await applyICSEvents(occ, 'icsurl');
+        settings.icsLastFetchAt = Date.now();
+        settings.icsLastCount = occ.length;
+        settings.icsLastAdded = res.added;
+        settings.icsLastError = '';
+        saveSettings();
+        paintICS();
+        if (!opts.silent) {
+          toast(`구글 캘린더에서 일정 ${occ.length}개를 불러왔습니다 · 새로 ${res.added}개`, 4200);
+        }
+        await refreshAfterICS();
+        return { ok: true, events: events.length, occurrences: occ.length, added: res.added, days: res.days };
+      } catch (e) {
+        settings.icsLastError = String((e && e.message) || e);
+        saveSettings(); paintICS();
+        if (!opts.silent) toast('캘린더 불러오기 실패: ' + settings.icsLastError, 4800);
+        return { ok: false, error: settings.icsLastError };
+      } finally { if (!opts.silent) busy(false); }
+    })();
+    icsInFlight = run;
+    try { return await run; } finally { if (icsInFlight === run) icsInFlight = null; }
   }
   let icsAutoRunning = false;
   async function maybeAutoICSFetch() {
@@ -8251,6 +8492,7 @@
     paintGoogle();
     updateSyncLabels();
     paintDayFields();
+    paintPhotoSaveMode();
     paintWeatherPlace();
     paintICS();
     refreshGoogleState();
@@ -8622,6 +8864,32 @@
       refreshAfterFieldChange();
       toast('일간 항목을 모두 보이게 되돌렸습니다', 2400);
     });
+    /* ⇅ 일간 화면 카드 순서 바꾸기 (v1.1.2 · Diary v1.7.2) — 일간 화면의 [순서 변경] 단추와 설정의 [카드 순서 바꾸기]가 같은 창을 연다 */
+    const openDayOrder = () => { paintDayOrderPanel(); $('#dayOrderModal').classList.remove('hidden'); };
+    const closeDayOrder = () => { $('#dayOrderModal').classList.add('hidden'); };
+    const doOpen1 = $('#dayOrderBtn');
+    if (doOpen1) doOpen1.addEventListener('click', openDayOrder);
+    const doOpen2 = $('#dayOrderOpen');
+    if (doOpen2) doOpen2.addEventListener('click', openDayOrder);
+    const doDone = $('#dayOrderDone');
+    if (doDone) doDone.addEventListener('click', closeDayOrder);
+    const doClose = $('#dayOrderClose');
+    if (doClose) doClose.addEventListener('click', closeDayOrder);
+    const doReset = $('#dayOrderReset');
+    if (doReset) doReset.addEventListener('click', () => {
+      resetDayOrder();
+      toast('일간 카드 순서를 기본값으로 되돌렸습니다', 2200);
+    });
+    const doModal = $('#dayOrderModal');
+    if (doModal) doModal.addEventListener('click', e => { if (e.target.id === 'dayOrderModal') closeDayOrder(); });
+    /* 🖼️ 사진 저장 화질 · 용량 (v1.1.2 · Diary v1.7.8) — 용량 최적화 ↔ 원본 화질 그대로 */
+    $$('#photoSaveOptions input[name="photoSaveMode"]').forEach(el => {
+      el.addEventListener('change', () => {
+        if (!el.checked) return;
+        const m = setPhotoSaveMode(el.value);
+        toast(m === 'original' ? '사진 저장: 원본 화질 그대로 (새 사진부터)' : '사진 저장: 용량 최적화 (새 사진부터)', 2400);
+      });
+    });
     $('#settingsBtn').addEventListener('click', openSettings);
     // v1.5.5 — 설정 [업데이트 확인]
     const updBtn = $('#updateCheckBtn');
@@ -8772,6 +9040,7 @@
     $('#wpbMinus').addEventListener('click', () => scaleSelectedPhoto('minus'));
     $('#wpbPlus').addEventListener('click', () => scaleSelectedPhoto('plus'));
     $('#wpbReset').addEventListener('click', () => resetSelectedPhoto());
+    $('#wpbDelete').addEventListener('click', () => deleteSelectedPhoto());
     $('#wpbFront').addEventListener('click', bringSelectedPhotoFront);
     $('#wpbDone').addEventListener('click', () => setPhotoMode(false));
     // 사진 자르기 — 종이 다이어리·월별 메모·전체화면 어디서든
@@ -8873,7 +9142,8 @@
         const day = state.weekDays ? state.weekDays[ph.dataset.date] : null;
         const list = (day && day.photos) || [];
         if (!list.length) return;
-        openLightbox(list, Math.max(0, list.findIndex(x => x.id === ph.dataset.pid)), 'day');
+        openLightbox(list, Math.max(0, list.findIndex(x => x.id === ph.dataset.pid)), 'day',
+          { date: ph.dataset.date });
       }, true);
     }
     bindWeekPinch();
@@ -9163,14 +9433,15 @@
       if (!file || !day || !aim) return;
       busy(true, `${AIM_LABEL[aim]} 캡처를 읽는 중…`);
       try {
+        // v1.1.2 (Diary v1.7.8) — OCR 은 저장본(긴 변 1200px)이 아니라 고른 원본 파일에서 먼저 읽는다
+        const res = await ocrOriginalFile(file);
         const meta = await importPhotoFile(file, day.date, 'account');
         meta.aim = aim;
         day.account.photos.push(meta);
         await putDay(day);
         revokeAll();
         if (state.dayData === day) await renderAccPhotos(day);
-        if (!OCR_READY) { toast('금액 자동 인식은 앱(APK)에서 동작합니다 · 직접 입력해 주세요', 3600); return; }
-        const res = await ocrPhoto(meta);
+        if (!ocrAvailable()) { toast('금액 자동 인식은 앱(APK)에서 동작합니다 · 직접 입력해 주세요', 3600); return; }
         if (!res || !res.ok) throw new Error((res && res.error) || '금액을 읽지 못했습니다');
         const r = await applyOcrResult(day, res, { aim });
         if (r.filled && r.filled.length) toast(`${AIM_LABEL[aim]} 칸에 ${r.filled[0]} 을 넣었습니다`, 4200);
@@ -9186,12 +9457,16 @@
       if (!files.length || !day) return;
       busy(true, `계좌 캡처 ${files.length}장 저장 중…`);
       const metas = [];
+      const preOcr = {};
       try {
         for (const f of files) {
           if (!/^image\//.test(f.type)) continue;
+          // v1.1.2 (Diary v1.7.8) — 글자는 원본 파일에서 먼저 읽고, 저장본은 가볍게(긴 변 1200px · 82%) 담는다
+          const res = await ocrOriginalFile(f);
           const meta = await importPhotoFile(f, day.date, 'account');
           day.account.photos.push(meta);
           metas.push(meta);
+          if (res) preOcr[meta.id] = res;
         }
         await putDay(day);
         revokeAll();
@@ -9199,14 +9474,14 @@
         toast(`계좌 캡처 ${metas.length}장을 추가했습니다`);
       } catch (err) { toast('저장 실패: ' + err.message, 4000); }
       finally { busy(false); }
-      // 사진을 올린 뒤 앱에서 글자를 읽어 금액을 채운다(빈 칸만)
-      if (metas.length) await readAmountsFromCaptures(metas, day);
+      // 사진을 올린 뒤 원본에서 읽어 둔 글자로 금액을 채운다(빈 칸만)
+      if (metas.length) await readAmountsFromCaptures(metas, day, preOcr);
     });
 
     $('#accOcrRun').addEventListener('click', async () => {
       const day = dayForEdit();
       if (!day) return;
-      if (!OCR_READY) { toast('금액 자동 인식은 앱(APK)에서 동작합니다', 3200); return; }
+      if (!ocrAvailable()) { toast('금액 자동 인식은 앱(APK)에서 동작합니다', 3200); return; }
       const list = (day.account.photos || []);
       if (!list.length) { toast('계좌 캡처를 먼저 첨부해 주세요', 3000); return; }
       const ok = await readAmountsFromCaptures(list.slice(-2), day);
@@ -9254,6 +9529,13 @@
       if (cat === 'week') {
         const ctx = state.lightbox.ctx || {};
         await deleteWeekMemoPhoto(ctx.date || ymd(weekFirstDay(state.weekStart)), p.id);
+        return;
+      }
+      const ctx2 = state.lightbox.ctx || {};
+      // 주간 칸에서 연 사진은 그 날짜 기록에서 지운다 — 일간 기록(state.dayData)이
+      // 다른 날이면 엉뚱한 날을 건드리거나 못 지웠다 (v1.1.2 · Diary v1.7.7)
+      if (ctx2.date && (!state.dayData || state.dayData.date !== ctx2.date)) {
+        await deleteWeekDayPhoto(ctx2.date, p.id);
         return;
       }
       await deleteDayPhoto(p.id);
@@ -9393,6 +9675,7 @@
         if ($('#searchModal') && !$('#searchModal').classList.contains('hidden')) { closeSearch(); return true; }
         if (!$('#lightbox').classList.contains('hidden')) { closeLightbox(); return true; }
         if (!$('#confirmModal').classList.contains('hidden')) { $('#confirmModal').classList.add('hidden'); return true; }
+        if ($('#dayOrderModal') && !$('#dayOrderModal').classList.contains('hidden')) { $('#dayOrderModal').classList.add('hidden'); return true; }
         if (!$('#settingsModal').classList.contains('hidden')) { closeSettings(); return true; }
         if (state.view === 'day') { setView(state.prevView === 'day' ? 'week' : state.prevView); return true; }
         if (state.view === 'memo') { setView('week'); return true; }
@@ -9539,6 +9822,21 @@
     dayFields: () => dayFieldsComplete(),
     setDayField: (k, on) => { setDayField(k, on); return dayFieldsComplete(); },
     resetDayFields: () => { resetDayFields(); return dayFieldsComplete(); },
+    dayOrder: () => dayOrderList(),
+    setDayOrder: list => { setDayOrder(list); return dayOrderList(); },
+    resetDayOrder: () => { resetDayOrder(); return dayOrderList(); },
+    moveDayField: (k, d) => { return moveDayField(k, d) ? dayOrderList() : null; },
+    photoSaveMode: () => photoSaveMode(),
+    setPhotoSaveMode: m => { setPhotoSaveMode(m); return photoSaveMode(); },
+    photoSaveSpec: cat => photoSaveSpec(cat || 'day'),
+    importPhotoFile: (file, dayDate, cat) => importPhotoFile(file, dayDate, cat),
+    setOcrReader: fn => { ocrCallOverride = typeof fn === 'function' ? fn : null; return !!ocrCallOverride; },
+    ocrAvailable: () => ocrAvailable(),
+    weekTitleOf: d => weekTitleOf(d instanceof Date ? d : parseYmd(d)),
+    weekLabelParts: d => weekLabelParts(d instanceof Date ? d : parseYmd(d)),
+    fitWeekMemoInput,
+    deleteSelectedPhoto,
+    deleteWeekDayPhoto,
     applyPrefs: p => applyPrefs(p),
     prefs: () => prefsPayload(),
     openCropModal,
@@ -9843,6 +10141,7 @@
   async function init() {
     bind();
     paintWeatherPlace();
+    paintPhotoSaveMode();
     await refreshGoogleState();
     await updateSyncLabels();
     await setView('week', { silent: true });

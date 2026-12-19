@@ -244,17 +244,15 @@ def main():
         ok(grid_cols == 7, "PC 화면에서 7열", grid_cols)
         if not args.no_shots:
             pg.screenshot(path=str(SHOTS / "v100_month_pc.png"))
-        pg.click('#monthView .mo-next') if pg.query_selector('#monthView .mo-next') else pg.click("#moNext")
+        # v1.1.2 — 날짜 이동은 맨 위 한 줄(◀ ▶)만 (월간 아래 머리줄 제거)
+        pg.click("#navNext")
         pg.wait_for_timeout(600)
-        ok(pg.inner_text("#viewTitle") == "2027년 1월", "다음 달로 이동", pg.inner_text("#viewTitle"))
-        pg.click("#moPrev")
-        pg.wait_for_timeout(500)
-        pg.click("#navNext")          # 상단 화살표도 같은 달 이동을 따른다
-        pg.wait_for_timeout(500)
-        ok(pg.inner_text("#viewTitle") == "2027년 1월", "상단 › 화살표로도 다음 달", pg.inner_text("#viewTitle"))
+        ok(pg.inner_text("#viewTitle") == "2027년 1월", "상단 ▶ 화살표로 다음 달", pg.inner_text("#viewTitle"))
         pg.click("#navPrev")
         pg.wait_for_timeout(500)
-        ok(pg.inner_text("#viewTitle") == "2026년 12월", "상단 ‹ 화살표로 이전 달", pg.inner_text("#viewTitle"))
+        ok(pg.inner_text("#viewTitle") == "2026년 12월", "상단 ◀ 화살표로 이전 달", pg.inner_text("#viewTitle"))
+        ok(pg.query_selector("#monthView .mo-bar") is None and pg.query_selector("#moPdf") is not None,
+           "월간 아래 머리줄은 없고 [🖨️ 이 달 PDF]만 남음")
         pg.click('#monthView .mo-cell[data-date="2026-12-04"]')
         pg.wait_for_timeout(700)
         ok(pg.evaluate("window.JangJingukTest.debugState().view") == "day" and

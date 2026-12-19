@@ -341,9 +341,14 @@ SEED_MONTH = """async () => {
 MEASURE_MONTH = """() => {
   const q = s => document.querySelector(s);
   const r = el => { if (!el) return null; const b = el.getBoundingClientRect(); return {x:Math.round(b.x), y:Math.round(b.y), w:Math.round(b.width), h:Math.round(b.height), right:Math.round(b.right), bottom:Math.round(b.bottom)}; };
-  const bar = q('#monthView .mo-bar'), nav = q('#monthView .mo-nav'), act = q('#monthView .mo-actions');
-  const title = q('#monthView .mo-title');
-  const nb = nav ? nav.getBoundingClientRect() : null;
+  // v1.1.2 — 날짜 이동은 맨 위 한 줄(◀ 제목 ▶)만, 월간에는 [🖨️ 이 달 PDF] 줄만 남는다 (Diary v1.7.5)
+  const bar = q('#monthView .mo-actions-row'), act = q('#monthView .mo-actions-row');
+  const title = q('#viewTitle');
+  const navPrev = q('#navPrev'), navNext = q('#navNext'), row = q('.topbar-row');
+  const nb = (navPrev && navNext) ? { left: navPrev.getBoundingClientRect().left, right: navNext.getBoundingClientRect().right, width: navNext.getBoundingClientRect().right - navPrev.getBoundingClientRect().left } : null;
+  const rb = row ? row.getBoundingClientRect() : null;
+  const tb = title ? title.getBoundingClientRect() : null;
+  const mv = q('#monthView'); const mvb = mv ? mv.getBoundingClientRect() : null;
   const cell = q('#monthView .mo-cell[data-date="2026-12-10"]');
   const body = cell ? cell.querySelector('.mo-body') : null;
   const cb = cell ? cell.getBoundingClientRect() : null;
@@ -351,13 +356,19 @@ MEASURE_MONTH = """() => {
   const schs = cell ? [...cell.querySelectorAll('.mo-sch')] : [];
   return {
     vw: innerWidth, vh: innerHeight, docH: document.documentElement.scrollHeight,
-    bar: r(bar), nav: r(nav), act: r(act),
+    bar: r(bar), nav: r(navPrev), act: r(act),
     navCenter: nb ? Math.round(nb.left + nb.width / 2) : null,
     vpCenter: Math.round(innerWidth / 2),
+    rowCenter: rb ? Math.round(rb.left + rb.width / 2) : null,
+    titleCenter: tb ? Math.round(tb.left + tb.width / 2) : null,
     gapRight: act ? Math.round(innerWidth - act.getBoundingClientRect().right) : null,
+    actRightInMonth: (act && mvb) ? Math.round(mvb.right - act.getBoundingClientRect().right) : null,
     navRight: nb ? Math.round(nb.right) : null, actLeft: act ? Math.round(act.getBoundingClientRect().left) : null,
     titleText: title ? title.innerText.replace(/\\s+/g, '') : '',
-    order: nav ? [...nav.children].map(c => c.id || c.className) : [],
+    order: row ? [...row.children].map(c => c.id || c.className) : [],
+    navGlyphs: [navPrev ? navPrev.textContent.trim() : '', navNext ? navNext.textContent.trim() : ''],
+    navStep: !!(navPrev && navPrev.classList.contains('nav-step') && navNext && navNext.classList.contains('nav-step')),
+    moBar: !!q('#monthView .mo-bar'),
     cellH: cell ? Math.round(cb.height) : 0,
     bodyClientH: body ? body.clientHeight : 0, bodyScrollH: body ? body.scrollHeight : 0,
     schCount: schs.length,
@@ -393,11 +404,11 @@ def static_checks():
     bpc = (DESKTOP / "build_pc.py").read_text(encoding="utf-8")
     srv = (DESKTOP / "server.py").read_text(encoding="utf-8")
 
-    ok('versionName = "1.1.1"' in gradle and "versionCode = 3" in gradle, "앱 versionName 1.1.1 · versionCode 3")
-    ok('VERSION = "1.1.1"' in bpc and 'APP_VERSION = "1.1.1"' in srv, "PC build_pc.py·server.py 1.1.1")
-    ok("const VERSION = '1.1.1';" in sync, "sync.js VERSION 1.1.1")
-    ok("return v || '1.1.1'" in app, "app.js 기본 버전 1.1.1")
-    ok("?v=1.1.1" in idx and "jangjinguk-diary-1.1.1" in sw, "index.html 자산·sw 캐시 1.1.1")
+    ok('versionName = "1.1.2"' in gradle and "versionCode = 4" in gradle, "앱 versionName 1.1.2 · versionCode 4")
+    ok('VERSION = "1.1.2"' in bpc and 'APP_VERSION = "1.1.2"' in srv, "PC build_pc.py·server.py 1.1.2")
+    ok("const VERSION = '1.1.2';" in sync, "sync.js VERSION 1.1.2")
+    ok("return v || '1.1.2'" in app, "app.js 기본 버전 1.1.2")
+    ok("?v=1.1.2" in idx and "jangjinguk-diary-1.1.2" in sw, "index.html 자산·sw 캐시 1.1.2")
     for f in ("sync.js", "app.js", "index.html", "sw.js", "styles.css"):
         ok((ROOT / "docs" / f).read_text(encoding="utf-8") == (WWW / f).read_text(encoding="utf-8"), "docs/%s == 앱 자산" % f)
     ok((DESKTOP / "sync.js").read_text(encoding="utf-8") == sync, "desktop/sync.js == 앱 sync.js")
@@ -464,11 +475,14 @@ def month_checks(browser):
         pg.wait_for_timeout(600)
         m = pg.evaluate(MEASURE_MONTH)
         tag = "%dx%d" % (w, h)
-        ok(m["titleText"] == "12월2026년", "[%s] 월 제목 ‘12월 2026년’" % tag, m["titleText"])
-        ok(m["order"] == ["moPrev", "mo-title", "moNext"], "[%s] 가운데 묶음 순서: 이전 달 · 제목 · 다음 달" % tag, m["order"])
-        ok(abs(m["navCenter"] - m["vpCenter"]) <= 2, "[%s] 헤더 묶음이 가로 정중앙 (nav %s / vw %s)" % (tag, m["navCenter"], m["vpCenter"]))
-        ok(m["act"] and m["actLeft"] > m["navRight"] + 10 and m["gapRight"] <= 24,
-           "[%s] 이번 달·PDF 버튼은 오른쪽에 (nav끝 %s < act시작 %s, 오른쪽 여백 %s)" % (tag, m["navRight"], m["actLeft"], m["gapRight"]))
+        ok(m["titleText"] == "2026년12월", "[%s] 월 제목 ‘2026년 12월’ (맨 위 한 줄)" % tag, m["titleText"])
+        ok(m["order"] == ["navPrev", "topbar-title", "navNext"], "[%s] 맨 위 한 줄 순서: ◀ · 제목 · ▶" % tag, m["order"])
+        ok(m["navGlyphs"] == ["◀", "▶"] and m["navStep"], "[%s] 날짜 이동 버튼 ◀ ▶ (nav-step)" % tag, m["navGlyphs"])
+        ok(not m["moBar"], "[%s] 월간 아래 중복 머리줄 없음" % tag, m["moBar"])
+        ok(abs(m["navCenter"] - m["rowCenter"]) <= 2 and abs(m["titleCenter"] - m["rowCenter"]) <= 2,
+           "[%s] 맨 위 한 줄에서 ◀ 제목 ▶ 가운데 정렬 (nav %s · title %s / row %s)" % (tag, m["navCenter"], m["titleCenter"], m["rowCenter"]))
+        ok(m["act"] and m["actRightInMonth"] is not None and m["actRightInMonth"] <= 16,
+           "[%s] [이 달 PDF] 버튼은 월간 오른쪽에 (월간 오른여백 %s)" % (tag, m["actRightInMonth"]))
         ok(m["docH"] <= m["vh"] + 1, "[%s] 한 달이 한 화면에 (docH %s ≤ vh %s)" % (tag, m["docH"], m["vh"]))
         ok(m["schCount"] >= min_sch, "[%s] 일정 7개 중 %d줄 이상 표시" % (tag, min_sch), m["schCount"])
         ok(m["bodyScrollH"] <= m["bodyClientH"] + 1 and not m["kidsOutside"],
@@ -561,6 +575,9 @@ def ics_url_checks(browser):
     ok(st0["lastError"] != "" and st0["lastFetchAt"] == 0, "http(s) 가 아닌 주소는 거부", st0["lastError"])
 
     # 정상 불러오기 (PC /api/ics 모의 응답)
+    # v1.1.2 — 앱을 연 뒤 3.5초에 한 번 도는 자동 .ics 확인이 주소를 넣는 도중에 끼어들지 않게 먼저 보낸다
+    # (그 확인은 아직 잘못된 ftp 주소일 때라 아무것도 하지 않는다)
+    pg.wait_for_timeout(900)
     pg.evaluate("(body) => { window.__icsMockBody = body; window.__icsMockFail = ''; }", ICS_OK_TEXT)
     pg.fill("#icsUrl", ICS_URL)
     pg.click("#icsSaveFetch")

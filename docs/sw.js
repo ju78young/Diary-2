@@ -12,7 +12,7 @@
      페이지가 'SKIP_WAITING' 메시지를 보내도 그 자리에서 활성화한다 — 앱이 띄우는
      '새 버전이 준비되었습니다 · 새로고침' 배너의 단추가 이 메시지를 보낸다.
    ============================================================ */
-const CACHE = 'jangjinguk-diary-1.1.1';
+const CACHE = 'jangjinguk-diary-1.1.2';
 const SHELL = [
   './',
   './index.html',
